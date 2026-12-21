@@ -2,6 +2,10 @@ import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useSta
 import * as THREE from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js'
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js'
+import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js'
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js'
 import { Box, LoaderCircle, TriangleAlert } from 'lucide-react'
 import type { OrthoMode, SimulationExecution, SimulationPlan } from '../types/simulation'
 
@@ -427,12 +431,22 @@ const ThreeViewport = forwardRef<ThreeViewportHandle, Props>(function ThreeViewp
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2))
     renderer.outputColorSpace = THREE.SRGBColorSpace
     renderer.toneMapping = THREE.ACESFilmicToneMapping
-    renderer.toneMappingExposure = simMode ? 1.1 : 1.08
-    renderer.shadowMap.enabled = false
+    renderer.toneMappingExposure = 1.0
+    renderer.shadowMap.enabled = true
     renderer.shadowMap.type = THREE.PCFSoftShadowMap
     renderer.domElement.className = 'room-canvas'
     renderer.domElement.setAttribute('aria-label', simMode ? 'Vue 3D de la salle et de la maquette hexapode' : 'Vue 3D de la salle opératoire')
     host.appendChild(renderer.domElement)
+    const composer = new EffectComposer(renderer)
+    const renderPass = new RenderPass(scene, camera)
+    const gtaoPass = new GTAOPass(scene, camera, Math.max(host.clientWidth, 1), Math.max(host.clientHeight, 1))
+    gtaoPass.updateGtaoMaterial({ radius: 0.16, samples: 16 })
+    gtaoPass.updatePdMaterial({ samples: 16, rings: 2 })
+    gtaoPass.blendIntensity = 0.22
+    const outputPass = new OutputPass()
+    composer.addPass(renderPass)
+    composer.addPass(gtaoPass)
+    composer.addPass(outputPass)
     const controls = new OrbitControls(camera, renderer.domElement)
     controlsRef.current = controls
     controls.addEventListener('start', () => { cameraTweenRef.current = null })
@@ -452,18 +466,37 @@ const ThreeViewport = forwardRef<ThreeViewportHandle, Props>(function ThreeViewp
     controls.mouseButtons.RIGHT = THREE.MOUSE.PAN
     controls.minAzimuthAngle = -Infinity
     controls.maxAzimuthAngle = Infinity
-    scene.add(new THREE.HemisphereLight(0xf8fbfa, 0xbecbca, 2.12))
-    scene.add(new THREE.AmbientLight(0xffffff, 0.5))
-    const keyLight = new THREE.DirectionalLight(0xffffff, 1.48)
+    scene.add(new THREE.HemisphereLight(0xf8fbfa, 0xbecbca, 1.15))
+    scene.add(new THREE.AmbientLight(0xffffff, 0.12))
+    const keyLight = new THREE.DirectionalLight(0xffffff, 1.1)
+    keyLight.castShadow = true
+    keyLight.shadow.intensity = 0.6
+    keyLight.shadow.mapSize.set(2048, 2048)
+    keyLight.shadow.radius = 1.8
+    keyLight.shadow.bias = -0.0001
+    keyLight.shadow.normalBias = 0.004
     keyLight.position.set(4, 7, 7)
     scene.add(keyLight)
-    const fillLight = new THREE.DirectionalLight(0xdaf0f1, 0.72)
+    const fillLight = new THREE.DirectionalLight(0xdaf0f1, 0.3)
     fillLight.position.set(-6, 4, -3)
     scene.add(fillLight)
-    const frontFillLight = new THREE.DirectionalLight(0xffffff, 0.4)
+    const frontFillLight = new THREE.DirectionalLight(0xffffff, 0.18)
     frontFillLight.position.set(-1, 4, 8)
     scene.add(frontFillLight)
+    const shadowAssemblyRootNames = new Set([
+      'POSTE PATIENT ET HEXAPODE | deplacer ensemble',
+      '03_Console_Imagerie_ASSEMBLAGE',
+      '09_Moniteur_Mobile_ASSEMBLAGE',
+      '11_Chariot_Instruments_ASSEMBLAGE',
+      'ANESTHESIA_WORKSTATION_ROOT',
+      'SURGICAL_LAMP_01_ROOT',
+      'SURGICAL_LAMP_02_ROOT',
+    ])
+    const shadowCasterNamePattern = /(?:Chariot|Console_Imagerie|Moniteur_Mobile|Anesthesia Machine|Patient Monitor|SURGICAL_LAMP|Cabinet|WEST Upper)/i
+    const shadowReceiverNamePattern = /^(?:Room_Floor|Room_Ceiling|Bande_sol|Wall_|Mur ecran|Headwall|.*Cabinet|WEST Upper)/i
     const paletteMaterials = new Set<THREE.Material>()
+    const countertopPropGeometries = new Set<THREE.BufferGeometry>()
+    const countertopPropMaterials = new Set<THREE.Material>()
 
     let screenPlane: THREE.Mesh | null = null
     let imagePlane: THREE.Mesh | null = null
@@ -598,6 +631,7 @@ const ThreeViewport = forwardRef<ThreeViewportHandle, Props>(function ThreeViewp
       camera.aspect = width / height
       camera.updateProjectionMatrix()
       renderer.setSize(width, height, false)
+      composer.setSize(width, height)
     }
     const observer = new ResizeObserver(resize)
     observer.observe(host)
@@ -611,7 +645,7 @@ const ThreeViewport = forwardRef<ThreeViewportHandle, Props>(function ThreeViewp
         controls.target.lerpVectors(tween.startTarget,tween.endTarget,progress)
         if (raw>=1) cameraTweenRef.current=null
       }
-      controls.update(); renderer.render(scene,camera)
+      controls.update(); composer.render()
     }
     animate()
 
@@ -627,6 +661,21 @@ const ThreeViewport = forwardRef<ThreeViewportHandle, Props>(function ThreeViewp
         ])
         if (disposed) return
 
+        const isInShadowAssembly = (object: THREE.Object3D) => {
+          let current: THREE.Object3D | null = object
+          while (current && current !== roomModel) {
+            if (shadowAssemblyRootNames.has(current.name)) return true
+            current = current.parent
+          }
+          return false
+        }
+        roomModel.traverse((object) => {
+          if (!(object instanceof THREE.Mesh)) return
+          const inRelevantAssembly = isInShadowAssembly(object)
+          const isNamedCaster = shadowCasterNamePattern.test(object.name)
+          object.castShadow = !(object instanceof THREE.SkinnedMesh) && (inRelevantAssembly || isNamedCaster)
+          object.receiveShadow = inRelevantAssembly || isNamedCaster || shadowReceiverNamePattern.test(object.name)
+        })
         const surgeonRootNames = [
           '21_MEDECIN_CHIRURGIEN | deplacer ensemble',
           'ARM_SURGEON',
@@ -659,6 +708,91 @@ const ThreeViewport = forwardRef<ThreeViewportHandle, Props>(function ThreeViewp
         }
 
         applyMedicalPalette(roomModel, paletteMaterials)
+        const countertop = roomModel.getObjectByName('WEST Long Cabinet | single continuous countertop')
+        if (countertop) {
+          roomModel.updateMatrixWorld(true)
+          const countertopBounds = new THREE.Box3().setFromObject(countertop)
+          const countertopSize = countertopBounds.getSize(new THREE.Vector3())
+          if (countertopBounds.isEmpty() || countertopSize.x < 0.3 || countertopSize.z < 1) {
+            console.warn('Countertop props skipped: invalid worktop bounds.')
+          } else {
+            const props = new THREE.Group()
+            props.name = 'ORTHOALIGN_RUNTIME_COUNTERTOP_MEDICAL_PROPS'
+            const centerX = countertopBounds.getCenter(new THREE.Vector3()).x
+            const topY = countertopBounds.max.y
+            const maxZ = countertopBounds.max.z
+            const makeMaterial = (color: string, roughness: number, metalness = 0) => {
+              const material = new THREE.MeshStandardMaterial({ color, roughness, metalness })
+              countertopPropMaterials.add(material)
+              return material
+            }
+            const steel = makeMaterial('#B8C8CF', 0.42, 0.32)
+            const white = makeMaterial('#F3F5F2', 0.78)
+            const sage = makeMaterial('#DCE8E4', 0.76)
+            const opening = makeMaterial('#9DAFA7', 0.9)
+            const addBox = (name: string, size: [number, number, number], material: THREE.Material, x: number, y: number, z: number) => {
+              const geometry = new THREE.BoxGeometry(size[0], size[1], size[2])
+              countertopPropGeometries.add(geometry)
+              const mesh = new THREE.Mesh(geometry, material)
+              mesh.name = name
+              mesh.position.set(x, y, z)
+              mesh.castShadow = true
+              mesh.receiveShadow = true
+              props.add(mesh)
+              return mesh
+            }
+
+            // Stainless tray with a thin base, four low edges, and simple instruments.
+            const trayWidth = 0.30, trayLength = 0.38, trayWall = 0.012, trayWallHeight = 0.025
+            const trayZ = maxZ - 0.52
+            addBox('Medical tray | base', [trayWidth, 0.014, trayLength], steel, centerX, topY + 0.007, trayZ)
+            addBox('Medical tray | left rim', [trayWall, trayWallHeight, trayLength], steel, centerX - trayWidth / 2 + trayWall / 2, topY + 0.014 + trayWallHeight / 2, trayZ)
+            addBox('Medical tray | right rim', [trayWall, trayWallHeight, trayLength], steel, centerX + trayWidth / 2 - trayWall / 2, topY + 0.014 + trayWallHeight / 2, trayZ)
+            addBox('Medical tray | front rim', [trayWidth, trayWallHeight, trayWall], steel, centerX, topY + 0.014 + trayWallHeight / 2, trayZ + trayLength / 2 - trayWall / 2)
+            addBox('Medical tray | back rim', [trayWidth, trayWallHeight, trayWall], steel, centerX, topY + 0.014 + trayWallHeight / 2, trayZ - trayLength / 2 + trayWall / 2)
+            ;[-0.065, 0, 0.065].forEach((offset, index) => {
+              const geometry = new THREE.CylinderGeometry(0.004, 0.004, 0.23, 8)
+              countertopPropGeometries.add(geometry)
+              const instrument = new THREE.Mesh(geometry, steel)
+              instrument.name = `Medical tray | instrument ${index + 1}`
+              instrument.position.set(centerX + offset, topY + 0.023, trayZ)
+              instrument.rotation.x = Math.PI / 2
+              instrument.castShadow = true
+              instrument.receiveShadow = true
+              props.add(instrument)
+            })
+            addBox('Medical tray | instrument handle', [0.026, 0.008, 0.045], steel, centerX - 0.065, topY + 0.023, trayZ + 0.13)
+
+            // Compact white sanitizer bottle with a pump and a small sage detail.
+            const dispenserWidth = 0.14, dispenserDepth = 0.15, dispenserHeight = 0.20
+            const dispenserZ = trayZ - trayLength / 2 - 0.10 - dispenserDepth / 2
+            addBox('Sanitizer dispenser | body', [dispenserWidth, dispenserHeight, dispenserDepth], white, centerX, topY + dispenserHeight / 2, dispenserZ)
+            const pumpStemGeometry = new THREE.CylinderGeometry(0.012, 0.012, 0.035, 10)
+            countertopPropGeometries.add(pumpStemGeometry)
+            const pumpStem = new THREE.Mesh(pumpStemGeometry, steel)
+            pumpStem.name = 'Sanitizer dispenser | pump'
+            pumpStem.position.set(centerX, topY + dispenserHeight + 0.0175, dispenserZ)
+            pumpStem.castShadow = true
+            pumpStem.receiveShadow = true
+            props.add(pumpStem)
+            addBox('Sanitizer dispenser | nozzle', [0.055, 0.012, 0.014], steel, centerX + 0.025, topY + dispenserHeight + 0.032, dispenserZ)
+            addBox('Sanitizer dispenser | sage mark', [0.003, 0.055, 0.055], sage, centerX + dispenserWidth / 2 + 0.0015, topY + 0.115, dispenserZ)
+
+            // White glove carton with an inset top opening and subtle sage trim.
+            const gloveWidth = 0.23, gloveDepth = 0.20, gloveHeight = 0.095
+            const gloveZ = dispenserZ - dispenserDepth / 2 - 0.10 - gloveDepth / 2
+            addBox('Glove box | carton', [gloveWidth, gloveHeight, gloveDepth], white, centerX, topY + gloveHeight / 2, gloveZ)
+            addBox('Glove box | top opening', [0.12, 0.003, 0.075], opening, centerX, topY + gloveHeight + 0.0015, gloveZ)
+            const rimHeight = 0.009, rimWidth = 0.009, rimY = topY + gloveHeight + rimHeight / 2
+            addBox('Glove box | opening left rim', [rimWidth, rimHeight, 0.095], sage, centerX - 0.06, rimY, gloveZ)
+            addBox('Glove box | opening right rim', [rimWidth, rimHeight, 0.095], sage, centerX + 0.06, rimY, gloveZ)
+            addBox('Glove box | opening front rim', [0.12, rimHeight, rimWidth], sage, centerX, rimY, gloveZ + 0.043)
+            addBox('Glove box | opening back rim', [0.12, rimHeight, rimWidth], sage, centerX, rimY, gloveZ - 0.043)
+            addBox('Glove box | medical mark', [0.003, 0.012, 0.10], sage, centerX + gloveWidth / 2 + 0.0015, topY + 0.045, gloveZ)
+            roomModel.add(props)
+            roomModel.updateMatrixWorld(true)
+          }
+        }
         let wallScreen: THREE.Mesh | null = null
         roomModel.traverse((object) => {
           if (!wallScreen && object instanceof THREE.Mesh && /Mur.*ecran.*panneau.*blanc/i.test(object.name)) wallScreen = object
@@ -668,6 +802,16 @@ const ThreeViewport = forwardRef<ThreeViewportHandle, Props>(function ThreeViewp
         const roomSize = roomBounds.getSize(new THREE.Vector3())
         const roomCenter = roomBounds.getCenter(new THREE.Vector3())
         const roomSphere = roomBounds.getBoundingSphere(new THREE.Sphere())
+        const shadowCamera = keyLight.shadow.camera
+        const shadowExtent = Math.max(roomSphere.radius * 1.1, 1)
+        const lightTargetDistance = keyLight.position.length()
+        shadowCamera.left = -shadowExtent
+        shadowCamera.right = shadowExtent
+        shadowCamera.top = shadowExtent
+        shadowCamera.bottom = -shadowExtent
+        shadowCamera.near = Math.max(0.1, lightTargetDistance - shadowExtent)
+        shadowCamera.far = lightTargetDistance + shadowExtent
+        shadowCamera.updateProjectionMatrix()
         const roomMaxDimension = Math.max(roomSize.x, roomSize.y, roomSize.z)
         if (!Number.isFinite(roomMaxDimension) || roomMaxDimension <= 0) throw new Error('Dimensions de la salle invalides')
         roomFrame = new THREE.Group()
@@ -838,10 +982,17 @@ const ThreeViewport = forwardRef<ThreeViewportHandle, Props>(function ThreeViewp
       resetViewRef.current = null
       controls.dispose()
       paletteMaterials.forEach((material) => material.dispose())
+      countertopPropGeometries.forEach((geometry) => geometry.dispose())
+      countertopPropMaterials.forEach((material) => material.dispose())
       controlsRef.current = null
       cameraRef.current = null
       simNodesRef.current = {}
       simHomeRef.current = {}
+      gtaoPass.dispose()
+      gtaoPass.gtaoMaterial.dispose()
+      gtaoPass.blendMaterial.dispose()
+      outputPass.dispose()
+      composer.dispose()
       renderer.dispose()
       renderer.domElement.remove()
     }
