@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Activity, Camera, Crosshair, Play, RotateCcw, ShieldCheck, Square, Wrench } from 'lucide-react'
-import { P09_SERVER } from '../lib/p09'
+import { P09_SERVER, type P09Status } from '../lib/p09'
 import { useP09Status } from '../hooks/useP09Status'
+import P09CampaignPanel from './P09CampaignPanel'
 
 type Action = 'vision' | 'arm' | 'probe' | 'home' | 'auto' | 'reference' | 'cal'
   | 'estimate' | 'align' | 'approach' | 'stop'
@@ -30,8 +31,7 @@ function StatusPill({ ok, label }: { ok: boolean; label: string }) {
   return <span className={`p09-pill ${ok ? 'is-ok' : 'is-off'}`}>{label}</span>
 }
 
-export default function P09BenchPanel() {
-  const { status, online } = useP09Status()
+function LegacyP09Panel({ status, online }: { status: P09Status | null; online: boolean }) {
   const [viewMode, setViewMode] = useState<'ai' | 'live'>('ai')
   const [classId, setClassId] = useState(0)
   const [benchOk, setBenchOk] = useState(false)
@@ -84,7 +84,7 @@ export default function P09BenchPanel() {
   return <div className="p09-panel">
     <div className="panel-heading"><Wrench size={19} /><h2>Banc P09 · SEG + POSE</h2><span className="demo-data-label">TEMPS RÉEL</span></div>
     <div className="p09-hero">
-      <div className={`p09-online ${online ? 'is-online' : ''}`}><span className="p09-dot" />{online ? 'Banc connecté' : 'Serveur localhost:5000 hors ligne'}</div>
+      <div className={`p09-online ${online ? 'is-online' : ''}`}><span className="p09-dot" />{online ? 'Banc connecté' : 'Serveur P09 hors ligne'}</div>
       <div className="p09-phase">{status?.phase ?? 'INIT'}</div>
       <p className="p09-note">{status?.note ?? 'Lancez python server.py sur le poste des caméras.'}</p>
       {status?.res ? <p className="p09-result">{status.res}</p> : null}
@@ -147,4 +147,20 @@ export default function P09BenchPanel() {
     {error ? <p className={errorClass}>{error}</p> : null}
     <p className="p09-safety">Le calcul renvoie les repères à la commande cinématique du banc, puis l’ESP32 P09_REAL vérifie l’enveloppe et anime les six servos. STOP logiciel fige les consignes ; il ne supprime pas le couple. Utiliser l’arrêt matériel en urgence.</p>
   </div>
+}
+
+/**
+ * Le panneau Banc P09 garde le contrôleur SEG+POSE d'origine pour l'ancien
+ * serveur P09_REAL. Avec le contrôleur intégré OA6-P09, il affiche le cycle
+ * opérateur Armer / Fracture / Valider / STOP.
+ */
+export default function P09BenchPanel({ telemetryOnline = false, telemetrySource = 'offline' }: {
+  telemetryOnline?: boolean
+  telemetrySource?: string
+}) {
+  const { status, online } = useP09Status()
+  if (status?.server === 'orthoalign_live') {
+    return <P09CampaignPanel status={status} online={online} telemetryOnline={telemetryOnline} telemetrySource={telemetrySource} />
+  }
+  return <LegacyP09Panel status={status} online={online} />
 }
