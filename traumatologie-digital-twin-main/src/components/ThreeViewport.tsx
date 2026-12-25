@@ -8,12 +8,13 @@ import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js'
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js'
 import { Box, LoaderCircle, TriangleAlert } from 'lucide-react'
 import type { OrthoMode, SimulationExecution, SimulationPlan } from '../types/simulation'
+import type { LiveTelemetryEnvelope } from '../types/telemetry'
+import { CAMERA_SERVER } from '../lib/endpoints'
 
 const roomModelPath = '/models/ORTHOALIGN_AI_ROOM.glb'
 const wallImagePath = '/images/maquette-screen.png'
 const wallImageAspect = 565 / 334
 const maquetteModelPath = '/models/ORTHOALIGN_AI_P6_Hexapode_Fixe_XZ_optimized.glb'
-const cameraServer = 'http://localhost:5000'
 type MedicalFinish = { color: string; roughness: number; metalness: number }
 type SimulationBaseTransform = { position: THREE.Vector3; quaternion: THREE.Quaternion; scale: THREE.Vector3 }
 type CameraView = {
@@ -327,6 +328,11 @@ export type ThreeViewportHandle = {
   resetSimulation: () => void
 }
 type CameraStats = { frames_received: number; fps: number; last_frame_timestamp: string }
+type LiveTarget = {
+  position: THREE.Vector3
+  quaternion: THREE.Quaternion
+  scale: THREE.Vector3
+}
 type Props = {
   mode: OrthoMode
   plan: SimulationPlan | null
@@ -334,10 +340,12 @@ type Props = {
   onReadyChange: (ready: boolean) => void
   onCameraStart?: () => void
   onCameraStats?: (stats: CameraStats) => void
+  telemetryRef?: { current: LiveTelemetryEnvelope | null }
+  liveSync?: boolean
 }
 
 const ThreeViewport = forwardRef<ThreeViewportHandle, Props>(function ThreeViewport(
-  { mode, plan, execution, onReadyChange, onCameraStart, onCameraStats }, ref,
+  { mode, plan, execution, onReadyChange, onCameraStart, onCameraStats, telemetryRef, liveSync = false }, ref,
 ) {
   const hostRef = useRef<HTMLDivElement>(null)
   const cameraRef = useRef<THREE.PerspectiveCamera | null>(null)
@@ -361,6 +369,12 @@ const ThreeViewport = forwardRef<ThreeViewportHandle, Props>(function ThreeViewp
   const simFrameRef = useRef<number | null>(null)
   const simTokenRef = useRef(0)
   const startedExecutionRef = useRef<string | null>(null)
+  const telemetrySourceRef = useRef(telemetryRef)
+  telemetrySourceRef.current = telemetryRef
+  const liveSyncRef = useRef(liveSync)
+  liveSyncRef.current = liveSync
+  const liveTargetsRef = useRef<Record<string, LiveTarget>>({})
+  const liveLastKeyRef = useRef('')
 
   const resetSimulation = useCallback(() => {
     simTokenRef.current += 1
@@ -418,6 +432,8 @@ const ThreeViewport = forwardRef<ThreeViewportHandle, Props>(function ThreeViewp
     onReadyChange(false)
     simNodesRef.current = {}
     simHomeRef.current = {}
+    liveTargetsRef.current = {}
+    liveLastKeyRef.current = ''
     simTokenRef.current += 1
     if (simFrameRef.current !== null) { cancelAnimationFrame(simFrameRef.current); simFrameRef.current = null }
     startedExecutionRef.current = null
@@ -546,7 +562,7 @@ const ThreeViewport = forwardRef<ThreeViewportHandle, Props>(function ThreeViewp
       image.onerror = () => {
         if (cameraActive && id === cameraSession) retryTimer = window.setTimeout(() => pollCamera(id), 1000)
       }
-      image.src = `${cameraServer}/frame?t=${Date.now()}`
+      image.src = `${CAMERA_SERVER}/frame?t=${Date.now()}`
     }
 
     function startCamera() {
@@ -584,7 +600,7 @@ const ThreeViewport = forwardRef<ThreeViewportHandle, Props>(function ThreeViewp
       if (statsTimer !== undefined) { window.clearInterval(statsTimer); statsTimer = undefined }
       if (screenPlane) screenPlane.visible = false
       if (imagePlane) imagePlane.visible = true
-      fetch(`${cameraServer}/stop`).catch(() => {})
+      fetch(`${CAMERA_SERVER}/stop`).catch(() => {})
     }
 
     function focusScreen() {
@@ -636,11 +652,65 @@ const ThreeViewport = forwardRef<ThreeViewportHandle, Props>(function ThreeViewp
     const observer = new ResizeObserver(resize)
     observer.observe(host)
     resize()
+    const liveMatrix = new THREE.Matrix4()
+    const livePosition = new THREE.Vector3()
+    const liveQuaternion = new THREE.Quaternion()
+    const liveScale = new THREE.Vector3()
+    let previousFrameAt = performance.now()
     const animate = () => {
       frame = requestAnimationFrame(animate)
+      const frameNow = performance.now()
+      const deltaSeconds = Math.min(0.2, Math.max(0, (frameNow - previousFrameAt) / 1000))
+      previousFrameAt = frameNow
+      const envelope = telemetrySourceRef.current?.current
+      const liveFresh = Boolean(
+        liveSyncRef.current && simMode && envelope
+        && frameNow - envelope.receivedAt < 1800
+        && envelope.data.commanded_transform?.transforms,
+      )
+      if (liveFresh && envelope?.data.commanded_transform) {
+        const transforms = envelope.data.commanded_transform.transforms
+        const key = `${envelope.data.sequence}:${envelope.data.stamp_ns}`
+        if (key !== liveLastKeyRef.current) {
+          liveLastKeyRef.current = key
+          host.dataset.liveSequence = String(envelope.data.sequence)
+          host.dataset.liveTransforms = String(Object.keys(transforms).length)
+          for (const [name, rows] of Object.entries(transforms)) {
+            const object = simNodesRef.current[name]
+            if (!object || rows.length !== 4) continue
+            liveMatrix.set(
+              rows[0][0], rows[0][1], rows[0][2], rows[0][3],
+              rows[1][0], rows[1][1], rows[1][2], rows[1][3],
+              rows[2][0], rows[2][1], rows[2][2], rows[2][3],
+              rows[3][0], rows[3][1], rows[3][2], rows[3][3],
+            )
+            liveMatrix.decompose(livePosition, liveQuaternion, liveScale)
+            const target = liveTargetsRef.current[name] ?? {
+              position: new THREE.Vector3(),
+              quaternion: new THREE.Quaternion(),
+              scale: new THREE.Vector3(),
+            }
+            target.position.copy(livePosition)
+            target.quaternion.copy(liveQuaternion)
+            target.scale.copy(liveScale)
+            liveTargetsRef.current[name] = target
+          }
+          host.dataset.liveRail = String(envelope.data.rail ?? '')
+          const t01 = liveTargetsRef.current.T01
+          host.dataset.liveT01X = t01 ? t01.position.x.toFixed(4) : ''
+        }
+        const alpha = 1 - Math.exp(-deltaSeconds * 14)
+        for (const [name, target] of Object.entries(liveTargetsRef.current)) {
+          const object = simNodesRef.current[name]
+          if (!object) continue
+          object.position.lerp(target.position, alpha)
+          object.quaternion.slerp(target.quaternion, alpha)
+          object.scale.lerp(target.scale, alpha)
+        }
+      }
       const tween = cameraTweenRef.current
       if (tween) {
-        const raw = Math.min((performance.now()-tween.startedAt)/tween.duration,1), progress=easeInOut(raw)
+        const raw = Math.min((frameNow-tween.startedAt)/tween.duration,1), progress=easeInOut(raw)
         camera.position.lerpVectors(tween.startPosition,tween.endPosition,progress)
         controls.target.lerpVectors(tween.startTarget,tween.endTarget,progress)
         if (raw>=1) cameraTweenRef.current=null
@@ -1000,14 +1070,16 @@ const ThreeViewport = forwardRef<ThreeViewportHandle, Props>(function ThreeViewp
 
   // Un nouveau plan (début de session) remet la maquette en position home.
   useEffect(() => {
-    if (mode !== 'simulation') return
+    if (mode !== 'simulation' || liveSync) return
     startedExecutionRef.current = null
     resetSimulation()
-  }, [mode, plan, resetSimulation])
+  }, [mode, plan, resetSimulation, liveSync])
 
   // Rejoue la trajectoire M4 dès que la validation humaine est reçue.
   useEffect(() => {
-    if (mode !== 'simulation' || status !== 'ready' || !execution) return
+    // Le moteur d'animation M4 ne doit jamais tourner en même temps que la
+    // synchronisation temps réel : le flux reçu pilote directement les objets.
+    if (mode !== 'simulation' || status !== 'ready' || !execution || liveSync) return
     const key = String(execution.id)
     if (startedExecutionRef.current === key) return
     const nodes = simNodesRef.current
@@ -1082,7 +1154,7 @@ const ThreeViewport = forwardRef<ThreeViewportHandle, Props>(function ThreeViewp
       simTokenRef.current += 1
       if (simFrameRef.current !== null) { cancelAnimationFrame(simFrameRef.current); simFrameRef.current = null }
     }
-  }, [mode, status, execution])
+  }, [mode, status, execution, liveSync])
 
   const loadingLabel = mode === 'simulation' ? 'Salle et maquette 3D' : 'Salle opératoire 3D'
   return <div className="viewport-host" ref={hostRef}>

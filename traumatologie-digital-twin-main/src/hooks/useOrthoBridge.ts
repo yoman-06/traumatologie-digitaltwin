@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import * as ROSLIB from 'roslib'
 import type { JsonRecord, WorkflowDetails } from '../types/workflow'
 import type { OrthoMode, SimulationExecution, SimulationMessage, SimulationPlan } from '../types/simulation'
+import { ROSBRIDGE_URL } from '../lib/endpoints'
 
 export type Decision = 'VALIDER' | 'REJETER' | 'ANNULER'
 
@@ -22,7 +23,7 @@ export type AcquisitionStats = {
 
 type StringTopic = ROSLIB.Topic<{ data: string }>
 
-const ROS_WS_URL = 'ws://localhost:9090'
+const ROS_WS_URL = ROSBRIDGE_URL
 const ROS_STRING = 'std_msgs/msg/String'
 
 const isRecord = (value: unknown): value is JsonRecord => (

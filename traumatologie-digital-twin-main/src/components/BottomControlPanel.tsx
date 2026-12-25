@@ -27,6 +27,8 @@ type Props = {
   onFocusScreen: () => void
   session: OrthoSessionInfo
   workflow: WorkflowDetails
+  telemetryOnline: boolean
+  telemetrySource: string
 }
 const sections: { label: PanelSection; icon: typeof Boxes }[] = [
   { label: 'Maquette', icon: Boxes }, { label: 'Paramètres', icon: SlidersHorizontal }, { label: 'Banc P09', icon: Wrench }, { label: 'Modèle IA', icon: BrainCircuit }, { label: 'Workflows', icon: Workflow },
@@ -35,6 +37,7 @@ const sections: { label: PanelSection; icon: typeof Boxes }[] = [
 export default function BottomControlPanel({
   isOpen, onClose, active, onSelect, mode, plan, running, onStart, onStop, onReset,
   onCameraReset, onSimulationReset, onZoomIn, onZoomOut, onFocusScreen, session, workflow,
+  telemetryOnline, telemetrySource,
 }: Props) {
   const simulation = mode === 'simulation'
   const displayedSection = active
@@ -86,7 +89,7 @@ export default function BottomControlPanel({
           </div>
           <p className="camera-view-note">{simulation ? 'Vue perspective · maquette hexapode, servos et fragments osseux.' : 'Vue perspective · vous pouvez regarder au-dessus et sous la salle.'}</p>
         </div>}
-        {displayedSection === 'Banc P09' && <P09BenchPanel />}
+        {displayedSection === 'Banc P09' && <P09BenchPanel telemetryOnline={telemetryOnline} telemetrySource={telemetrySource} />}
         {displayedSection === 'Workflows' && <WorkflowPanel session={session} onStart={onStart} onStop={onStop} mode={mode} running={running} plan={plan} />}
         {displayedSection === 'Modèle IA' && <AIModelPanel plan={plan} mode={mode} />}
         {displayedSection === 'Résultats' && <ResultsPanel plan={plan} mode={mode} session={session} workflow={workflow} />}

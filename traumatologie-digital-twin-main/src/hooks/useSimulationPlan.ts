@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react'
 import type { SimulationPlan } from '../types/simulation'
-
-const gatewayBase = `http://${window.location.hostname || 'localhost'}:8000`
+import { GATEWAY_BASE } from '../lib/endpoints'
 
 /** Charge le plan virtuel calculé par Mounir (scénario de simulation). */
 export function useSimulationPlan() {
@@ -11,7 +10,7 @@ export function useSimulationPlan() {
     let timer: number | undefined
     const load = async () => {
       try {
-        const response = await fetch(`${gatewayBase}/api/simulation_plan`, { cache: 'no-store' })
+        const response = await fetch(`${GATEWAY_BASE}/api/simulation_plan`, { cache: 'no-store' })
         if (!response.ok) return false
         const data = await response.json()
         if (!cancelled && data?.kind === 'orthoalign_simulation_plan') {
