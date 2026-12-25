@@ -1,150 +1,262 @@
-"""Flux caméra du digital twin : capture continue, segmentation en arrière-plan.
+"""Serveur du digital twin : flux caméra + banc P09 hybride.
 
-Avant : la boucle faisait capture -> YOLO (1,7 s) -> JPEG, donc l'image affichée
-avait plusieurs secondes de retard.
-Maintenant : un thread capture la caméra en continu et dessine les derniers
-masques connus ; un autre thread relance YOLO sur l'image la plus récente.
-Le flux reste fluide, les masques se rafraîchissent à leur propre rythme.
+Remplace l'ancien serveur YOLO (best.pt). Il expose :
+  GET  /frame                 flux mural (TOP + SEG/POSE)
+  GET  /stop                  arrête la capture (sans envoyer STOP au banc)
+  GET  /p09/status            état complet du banc (heartbeat inclus)
+  GET  /p09/live/<0|1>        image brute TOP/SIDE
+  GET  /p09/ai/<0|1>          image annotée SEG + POSE
+  POST /p09/action/<cmd>      vision, arm, probe, home, auto, reference, cal,
+                              estimate, align, approach, stop
+Le banc exige les mêmes confirmations que le dashboard P09 d'origine : case
+« banc vérifié » pour toute action, case « X+ vérifié » pour les mouvements
+suivants, et un heartbeat du dashboard pour les commandes série.
 """
+from __future__ import annotations
+
+import json
 import os
 import threading
 import time
+from pathlib import Path
 
-import cv2
+import cv2 as cv
 import numpy as np
-import psutil
-import torch
-from flask import Flask, Response
+from flask import Flask, Response, jsonify, request
 from flask_cors import CORS
-from ultralytics import YOLO
 
-torch.set_num_threads(max(1, os.cpu_count() or 1))
+from hybrid import vision
+from hybrid import devices as devices_mod
+from hybrid import cad
+from hybrid.station import Cameras, Station, require
+
+ROOT = Path(__file__).resolve().parent
+ACTIONS = {"vision", "arm", "probe", "home", "auto", "reference", "cal",
+           "estimate", "align", "approach", "stop"}
+MOTION_WITH_VERIFIED = {"auto", "reference", "cal", "approach", "align"}
+AI_REQUIRED = {"vision", "reference", "cal", "approach", "align", "estimate"}
+JPEG_QUALITY = 82
 
 app = Flask(__name__)
 CORS(app)
-model = YOLO("best.pt")
 
-IMGSZ = 256          # 320 ~300 ms, 256 ~250 ms, 160 ~150 ms (8 threads CPU)
-CONF = 0.5
-JPEG_Q = 70
-
-actif = False
-_lock = threading.Lock()
-_jpeg = None
-_latest = None       # derniere image brute lue par la camera
-_detect = None       # dernier resultat YOLO, dessine sur les images suivantes
-
-COLORS = [(56, 56, 255), (0, 200, 255), (80, 255, 80), (255, 120, 0)]
+_devices = devices_mod.resolve()
+_cams = Cameras(_devices)
+_station = Station(_cams)
+_state_lock = threading.Lock()
+_probe_ok = [False]
+_preview_jpeg = None
+_preview_lock = threading.Lock()
+_last_preview = 0.0
+_models_ready = [False]
+_panel_until = 0.0
 
 
-def draw(img, det):
-    """Dessine les masques et boites du dernier calcul sur l'image courante."""
-    if not det:
-        return img
-    out = img.copy()
-    names = det["names"]
-    for poly, cls in zip(det["masks"], det["classes"]):
-        color = COLORS[int(cls) % len(COLORS)]
-        pts = np.asarray(poly, np.int32).reshape(-1, 2)
-        if len(pts) >= 3:
-            overlay = out.copy()
-            cv2.fillPoly(overlay, [pts], color)
-            out = cv2.addWeighted(overlay, 0.45, out, 0.55, 0)
-    for box, cls, conf in zip(det["boxes"], det["classes"], det["confs"]):
-        color = COLORS[int(cls) % len(COLORS)]
-        x1, y1, x2, y2 = map(int, box)
-        cv2.rectangle(out, (x1, y1), (x2, y2), color, 2)
-        label = f"{names.get(int(cls), int(cls))} {conf:.2f}"
-        cv2.putText(out, label, (x1, max(14, y1 - 6)),
-                    cv2.FONT_HERSHEY_SIMPLEX, 0.5, color, 1, cv2.LINE_AA)
-    return out
+def _update_probe(cmd):
+    if cmd == "probe" and _station.phase == "VÉRIFIER X+":
+        _probe_ok[0] = True
 
 
-def capture_loop():
-    """Thread 1 : lit la camera sans jamais attendre YOLO."""
-    global _jpeg, _latest
-    cap = None
-    n = 0
+def _jpeg(image, quality=JPEG_QUALITY):
+    ok, buf = cv.imencode(".jpg", image, [cv.IMWRITE_JPEG_QUALITY, quality])
+    return buf.tobytes() if ok else b""
+
+
+def _placeholder(text="En attente"):
+    img = np.zeros((540, 960, 3), np.uint8)
+    cv.putText(img, text, (330, 280), 0, 1, (190, 210, 215), 2, cv.LINE_AA)
+    return img
+
+
+def _preview_loop():
+    """Aperçu continu : SEG+POSE sur TOP (mural) et SIDE si le panneau P09 est actif."""
+    global _preview_jpeg
     while True:
-        if not actif:
-            if cap is not None:
-                cap.release()
-                cap = None
-            _jpeg = None
-            time.sleep(0.1)
+        if not _cams.enabled or _station.busy.locked():
+            time.sleep(0.08)
             continue
-        try:
-            if cap is None:
-                cap = cv2.VideoCapture(0, cv2.CAP_DSHOW)
-                cap.set(cv2.CAP_PROP_FRAME_WIDTH, 640)
-                cap.set(cv2.CAP_PROP_FRAME_HEIGHT, 480)
-                cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)
-            ok, img = cap.read()
-            if not ok:
-                cap.release()
-                cap = None
-                time.sleep(1)
+        count = 2 if time.monotonic() < _panel_until else 1
+        detections = [None, None]
+        for i in range(count):
+            frame = _cams.data[i]
+            if not frame:
                 continue
-            with _lock:
-                _latest = img
-                det = _detect
-            out = draw(img, det)
-            _jpeg = cv2.imencode(".jpg", out, [cv2.IMWRITE_JPEG_QUALITY, JPEG_Q])[1].tobytes()
-            n += 1
-            if n % 300 == 0:
-                mo = psutil.Process(os.getpid()).memory_info().rss / 1e6
-                print(f"Mémoire Python : {mo:.0f} Mo")
-        except Exception as exc:
-            print("Erreur capture :", exc)
-            time.sleep(1)
-
-
-def infer_loop():
-    """Thread 2 : segmentation sur l'image la plus recente, a son rythme."""
-    global _detect
-    while True:
-        if not actif:
-            time.sleep(0.05)
-            continue
-        with _lock:
-            frame = _latest
-        if frame is None:
-            time.sleep(0.02)
-            continue
-        try:
-            res = model.predict(frame, imgsz=IMGSZ, conf=CONF, verbose=False)[0]
-            masks = res.masks.xy if res.masks is not None else []
-            boxes = res.boxes
-            det = {
-                "names": res.names,
-                "masks": [np.asarray(m) for m in masks],
-                "boxes": boxes.xyxy.tolist() if boxes is not None else [],
-                "classes": boxes.cls.tolist() if boxes is not None else [],
-                "confs": boxes.conf.tolist() if boxes is not None else [],
-            }
-            with _lock:
-                _detect = det
-        except Exception as exc:
-            print("Erreur inference :", exc)
-            time.sleep(0.5)
+            try:
+                _, image, _ = frame
+                if _models_ready[0]:
+                    annotated, seg, pose = vision.inspect(image)
+                    detections[i] = (seg, pose)
+                else:
+                    annotated = image
+                _cams.overlay[i] = annotated
+                if i == 0:
+                    with _preview_lock:
+                        _preview_jpeg = _jpeg(annotated)
+            except Exception as exc:  # noqa: BLE001
+                print("Erreur aperçu :", exc, flush=True)
+                time.sleep(0.4)
+        if (count == 2 and detections[0] is not None and detections[1] is not None
+                and not _station.busy.locked() and _station.J is not None
+                and _station.ref is not None):
+            try:
+                pair = np.array([vision.features(detections[0][0], detections[0][1], _station.cls),
+                                 vision.features(detections[1][0], detections[1][1], _station.cls)])
+                _station.update_visual_pose(pair, force=False)
+            except Exception:
+                pass
+        time.sleep(max(0.05, float(os.environ.get("PREVIEW_INTERVAL", "0.15"))))
 
 
 @app.route("/frame")
 def frame():
-    global actif
-    actif = True
-    if _jpeg is None:
-        return "Caméra en démarrage", 503
-    return Response(_jpeg, mimetype="image/jpeg")
+    _cams.start()
+    with _preview_lock:
+        data = _preview_jpeg
+    if data is None:
+        if not _cams.data[0]:
+            return "Caméra en démarrage", 503
+        return Response(_jpeg(_cams.data[0][1]), mimetype="image/jpeg")
+    return Response(data, mimetype="image/jpeg")
 
 
 @app.route("/stop")
 def stop():
-    global actif
-    actif = False
+    _cams.stop()
+    global _preview_jpeg
+    with _preview_lock:
+        _preview_jpeg = None
     return "ok"
 
 
-threading.Thread(target=capture_loop, daemon=True).start()
-threading.Thread(target=infer_loop, daemon=True).start()
-app.run(port=5000, threaded=True)
+@app.route("/p09/status")
+def p09_status():
+    global _panel_until
+    _station.beat = time.monotonic()
+    _panel_until = time.monotonic() + 2.0
+    _cams.start()
+    ready = vision.models_ready()
+    _models_ready[0] = ready
+    payload = _station.status()
+    payload.update(probe_ok=_probe_ok[0], beat=_station.beat)
+    return jsonify(payload)
+
+
+@app.route("/p09/live/<int:index>")
+def p09_live(index):
+    global _panel_until
+    if index not in (0, 1):
+        return "index invalide", 404
+    _panel_until = time.monotonic() + 2.0
+    _cams.start()
+    frame = _cams.data[index]
+    if not frame:
+        return Response(_jpeg(_placeholder("En attente")), mimetype="image/jpeg")
+    return Response(_jpeg(frame[1]), mimetype="image/jpeg")
+
+
+@app.route("/p09/ai/<int:index>")
+def p09_ai(index):
+    global _panel_until
+    if index not in (0, 1):
+        return "index invalide", 404
+    _panel_until = time.monotonic() + 2.0
+    _cams.start()
+    image = _cams.overlay[index]
+    if image is None and _models_ready[0] and _cams.data[index]:
+        try:
+            image, _, _ = vision.inspect(_cams.data[index][1])
+            _cams.overlay[index] = image
+        except Exception:
+            image = None
+    if image is None:
+        image = _cams.data[index][1] if _cams.data[index] else _placeholder()
+    return Response(_jpeg(image), mimetype="image/jpeg")
+
+
+def _action_payload(cmd):
+    try:
+        length = int(request.headers.get("Content-Length", "0"))
+        require(0 < length < 4096, "Taille")
+        data = json.loads(request.data.decode("utf-8"))
+    except Exception:
+        return None, "JSON invalide"
+    return data, None
+
+
+@app.route("/p09/action/<cmd>", methods=["POST", "OPTIONS"])
+def p09_action(cmd):
+    if request.method == "OPTIONS":
+        return ("", 204)
+    if cmd not in ACTIONS:
+        return jsonify(error="Action inconnue"), 400
+    _station.beat = time.monotonic()
+    _cams.start()
+    if cmd == "stop":
+        _station.stop()
+        return jsonify(ok=True)
+    data, err = _action_payload(cmd)
+    if err:
+        return jsonify(error=err), 400
+    try:
+        cls = int(data.get("cls", 0))
+        pct = int(data.get("pct", 30))
+        require(cls in range(3) and pct in (30, 60, 85, 98), "Options")
+        require(not _station.abort.is_set(), "STOP verrouillé")
+        if cmd not in ("vision", "estimate"):
+            require(data.get("ok") is True, "Confirmer le banc")
+        if cmd in MOTION_WITH_VERIFIED:
+            require(data.get("verified") is True and _probe_ok[0],
+                    "Contrôler X+ puis HOME")
+        if cmd in AI_REQUIRED:
+            require(vision.models_ready(), "Modèles absents")
+        acquired = _station.busy.acquire(False)
+        require(acquired, "Action en cours")
+        def work():
+            _station.execute(cmd, cls)
+            _update_probe(cmd)
+        try:
+            threading.Thread(target=work, daemon=True).start()
+        except Exception:
+            if acquired:
+                _station.busy.release()
+            raise
+        return jsonify(ok=True, action=cmd)
+    except Exception as exc:  # noqa: BLE001
+        return jsonify(error=str(exc)), 400
+
+
+@app.route("/p09/alignment-plan")
+def p09_alignment_plan():
+    """Plan 3D du réalignement réel courant (os mesuré -> home, plateforme -> -offset)."""
+    q = np.zeros(6) if _station.q is None else np.asarray(_station.q, float)
+    offset = np.zeros(6) if _station.bone_offset is None else np.asarray(_station.bone_offset, float)
+    try:
+        return jsonify(cad.build_live_plan(q, offset, class_id=_station.cls))
+    except Exception as exc:  # noqa: BLE001
+        return jsonify(error=str(exc)), 400
+
+
+@app.route("/p09/stop", methods=["POST"])
+def p09_stop():
+    _station.stop()
+    return jsonify(ok=True)
+
+
+@app.route("/p09/calibration")
+def p09_calibration():
+    return jsonify(probe_ok=_probe_ok[0], models=vision.models_ready(),
+                   devices=_devices)
+
+
+def _bootstrap():
+    _models_ready[0] = vision.models_ready()
+    threading.Thread(target=_preview_loop, daemon=True).start()
+    print("Banc P09 hybride :", _devices, flush=True)
+    print("Modèles SEG/POSE :", "OK" if _models_ready[0] else "ABSENTS", flush=True)
+
+
+_bootstrap()
+
+if __name__ == "__main__":
+    app.run(host=os.environ.get("P09_HOST", "127.0.0.1"),
+            port=int(os.environ.get("P09_PORT", "5000")), threaded=True)

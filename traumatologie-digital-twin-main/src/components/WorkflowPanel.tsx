@@ -63,7 +63,7 @@ export default function WorkflowPanel({ session, onStart, onStop, mode, running,
         <div><span>Statut</span><strong>{session.status || '—'}</strong></div>
       </div>
       {mode === 'simulation' && plan && <div className="live-session-plan">
-        <span>PLAN M4 · SIMULATION</span>
+        <span>{plan?.source === 'REAL_HYBRID' ? 'PLAN RÉEL · P09' : 'PLAN M4 · SIMULATION'}</span>
         <strong>Gap {fmt(plan.initial_gap_mm)} → {fmt(plan.final_gap_mm)} mm · Chariot {signed(plan.carriage_x_mm)} mm · Plateforme {signed(plan.platform_target_offset_mm.x_mm)} mm</strong>
       </div>}
       {session.lastEvent && <p className="live-session-event">Dernier événement : <strong>{session.lastEvent}</strong></p>}

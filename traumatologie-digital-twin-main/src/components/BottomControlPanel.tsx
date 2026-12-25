@@ -1,13 +1,14 @@
-import { Boxes, BrainCircuit, ChevronRight, Monitor, SlidersHorizontal, Workflow, X } from 'lucide-react'
+import { Boxes, BrainCircuit, ChevronRight, Monitor, SlidersHorizontal, Workflow, Wrench, X } from 'lucide-react'
 import ParameterControls from './ParameterControls'
 import WorkflowPanel from './WorkflowPanel'
 import AIModelPanel from './AIModelPanel'
 import ResultsPanel from './ResultsPanel'
+import P09BenchPanel from './P09BenchPanel'
 import type { OrthoSessionInfo } from '../hooks/useOrthoBridge'
 import type { OrthoMode, SimulationPlan } from '../types/simulation'
 import type { WorkflowDetails } from '../types/workflow'
 
-export type PanelSection = 'Maquette' | 'Paramètres' | 'Modèle IA' | 'Workflows' | 'Résultats'
+export type PanelSection = 'Maquette' | 'Paramètres' | 'Banc P09' | 'Modèle IA' | 'Workflows' | 'Résultats'
 type Props = {
   isOpen: boolean
   onClose: () => void
@@ -28,7 +29,7 @@ type Props = {
   workflow: WorkflowDetails
 }
 const sections: { label: PanelSection; icon: typeof Boxes }[] = [
-  { label: 'Maquette', icon: Boxes }, { label: 'Paramètres', icon: SlidersHorizontal }, { label: 'Modèle IA', icon: BrainCircuit }, { label: 'Workflows', icon: Workflow },
+  { label: 'Maquette', icon: Boxes }, { label: 'Paramètres', icon: SlidersHorizontal }, { label: 'Banc P09', icon: Wrench }, { label: 'Modèle IA', icon: BrainCircuit }, { label: 'Workflows', icon: Workflow },
 ]
 
 export default function BottomControlPanel({
@@ -57,7 +58,7 @@ export default function BottomControlPanel({
           </> : <>
             <div className="mode-intro-card">
               <Monitor size={20} />
-              <div><strong>Caméra et segmentation</strong><span>Le mode démo ouvre la caméra et exécute la segmentation osseuse YOLO. Le plan M4 et l’alignement 3D sont disponibles en mode Simulation.</span></div>
+              <div><strong>Caméra et segmentation hybride</strong><span>Le mode démo ouvre la caméra : segmentation 3 classes + pose T01/T02 (7 repères). Le banc P09 calcule l’alignement et commande les servos.</span></div>
             </div>
             <button className="action-button action-primary" onClick={onFocusScreen}><Monitor size={15} />Ouvrir la caméra et la segmentation</button>
           </>}
@@ -85,6 +86,7 @@ export default function BottomControlPanel({
           </div>
           <p className="camera-view-note">{simulation ? 'Vue perspective · maquette hexapode, servos et fragments osseux.' : 'Vue perspective · vous pouvez regarder au-dessus et sous la salle.'}</p>
         </div>}
+        {displayedSection === 'Banc P09' && <P09BenchPanel />}
         {displayedSection === 'Workflows' && <WorkflowPanel session={session} onStart={onStart} onStop={onStop} mode={mode} running={running} plan={plan} />}
         {displayedSection === 'Modèle IA' && <AIModelPanel plan={plan} mode={mode} />}
         {displayedSection === 'Résultats' && <ResultsPanel plan={plan} mode={mode} session={session} workflow={workflow} />}

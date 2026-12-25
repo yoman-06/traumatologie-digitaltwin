@@ -10,7 +10,7 @@ const fmt = (value: number | undefined | null, digits = 2) => (
 export default function ParameterControls({ plan }: Props) {
   const cards = [
     { label: 'Gap osseux initial', caption: 'avant correction', value: plan?.initial_gap_mm, unit: 'mm', icon: ScanLine },
-    { label: 'Gap osseux final', caption: 'objectif 0,30 mm', value: plan?.final_gap_mm, unit: 'mm', icon: Activity },
+    { label: 'Gap osseux final', caption: plan?.source === 'REAL_HYBRID' ? 'retour HOME réel' : 'objectif 0,30 mm', value: plan?.final_gap_mm, unit: 'mm', icon: Activity },
     { label: 'Chariot S7', caption: 'translation X', value: plan?.carriage_x_mm, unit: 'mm', icon: MoveHorizontal },
     { label: 'Plateforme P11', caption: 'translation X', value: plan?.platform_target_offset_mm.x_mm, unit: 'mm', icon: RotateCcw },
   ]

@@ -21,10 +21,13 @@ export default function ResultsPanel({ plan, mode, session, workflow }: Props) {
   const entries = [
     { label: 'Gap initial', value: plan ? `${fmt(plan.initial_gap_mm, 2)} mm` : '—', icon: ScanLine },
     { label: 'Gap final', value: plan ? `${fmt(plan.final_gap_mm, 2)} mm` : '—', icon: Activity },
-    { label: 'Chariot S7', value: plan ? `${signed(plan.carriage_x_mm, 2)} mm` : '—', icon: ArrowDownRight },
+    { label: plan?.source === 'REAL_HYBRID' ? 'Chariot S7 (P09)' : 'Chariot S7', value: plan ? `${signed(plan.carriage_x_mm, 2)} mm` : '—', icon: ArrowDownRight },
     { label: 'Plateforme P11', value: plan ? `${signed(plan.platform_target_offset_mm.x_mm, 2)} mm` : '—', icon: Ruler },
   ]
-  const status = !plan
+  const realPlan = plan?.source === 'REAL_HYBRID'
+  const status = realPlan
+    ? (plan.admissible ? 'Position réelle mesurée par SEG+POSE · réalignement 3D vers HOME' : 'Position réelle mesurée · cible hors enveloppe du banc P09')
+    : !plan
     ? 'Plan M4 en attente'
     : workflow.planStatus === 'COMPLETED'
       ? `Alignement simulé terminé · M3T/M4 · gap cible ${fmt(plan.final_gap_mm, 2)} mm`
@@ -37,7 +40,7 @@ export default function ResultsPanel({ plan, mode, session, workflow }: Props) {
             : session.state === 'WAIT_DECISION' || workflow.planStatus === 'PENDING'
               ? 'Plan M4 en attente de validation humaine'
               : 'Plan M4 prêt · validation requise'
-  return <div className="panel-detail"><div className="panel-heading"><Activity size={19} /><h2>Résultats</h2><span className="demo-data-label">RÉSULTATS M4</span></div>
+  return <div className="panel-detail"><div className="panel-heading"><Activity size={19} /><h2>Résultats</h2><span className="demo-data-label">{realPlan ? 'RÉSULTATS P09' : 'RÉSULTATS M4'}</span></div>
     <div className="results-grid">{entries.map(({ label, value, icon: Icon }) => <div className="result-item" key={label}><Icon size={18} /><span>{label}</span><strong>{value}</strong></div>)}<div className="simulation-status"><span className="status-indicator" />{status}</div></div>
   </div>
 }

@@ -1,9 +1,9 @@
-import { Bell, Box, Boxes, ChartNoAxesColumn, Cpu, Home, Network, Settings, UserRound, Video } from 'lucide-react'
+import { Bell, Box, Boxes, ChartNoAxesColumn, Cpu, Home, Network, Settings, UserRound, Video, Wrench } from 'lucide-react'
 import type { OrthoMode } from '../types/simulation'
 
-export type TopSection = 'Accueil' | 'Digital Twin' | 'Automatisation' | 'Modèle IA' | 'Résultats'
+export type TopSection = 'Accueil' | 'Digital Twin' | 'Banc P09' | 'Automatisation' | 'Modèle IA' | 'Résultats'
 const links: { label: TopSection; icon: typeof Home }[] = [
-  { label: 'Accueil', icon: Home }, { label: 'Digital Twin', icon: Box }, { label: 'Automatisation', icon: Network }, { label: 'Modèle IA', icon: Cpu }, { label: 'Résultats', icon: ChartNoAxesColumn },
+  { label: 'Accueil', icon: Home }, { label: 'Digital Twin', icon: Box }, { label: 'Banc P09', icon: Wrench }, { label: 'Automatisation', icon: Network }, { label: 'Modèle IA', icon: Cpu }, { label: 'Résultats', icon: ChartNoAxesColumn },
 ]
 type Props = {
   active: TopSection

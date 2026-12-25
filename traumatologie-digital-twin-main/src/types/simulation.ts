@@ -10,6 +10,8 @@ export type SimulationStep = {
 
 export type SimulationPlan = {
   kind: string
+  plan_id?: string
+  initial_transforms?: Record<string, number[][]>
   scenario: string
   source: string
   class_id: number

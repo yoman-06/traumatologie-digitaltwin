@@ -1,15 +1,17 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import BottomControlPanel, { type PanelSection } from '../components/BottomControlPanel'
 import ThreeViewport, { type ThreeViewportHandle } from '../components/ThreeViewport'
 import TopNavigation, { type TopSection } from '../components/TopNavigation'
 import ViewportToolbar from '../components/ViewportToolbar'
 import WorkflowFooter from '../components/WorkflowFooter'
-import type { OrthoMode } from '../types/simulation'
+import type { OrthoMode, SimulationExecution } from '../types/simulation'
 import { useOrthoBridge } from '../hooks/useOrthoBridge'
 import { useSimulationPlan } from '../hooks/useSimulationPlan'
+import { useP09Status } from '../hooks/useP09Status'
+import { useLivePlan } from '../hooks/useLivePlan'
 
 const topToPanel: Record<TopSection, PanelSection> = {
-  Accueil: 'Paramètres', 'Digital Twin': 'Maquette', Automatisation: 'Workflows', 'Modèle IA': 'Modèle IA', Résultats: 'Résultats',
+  Accueil: 'Paramètres', 'Digital Twin': 'Maquette', 'Banc P09': 'Banc P09', Automatisation: 'Workflows', 'Modèle IA': 'Modèle IA', Résultats: 'Résultats',
 }
 
 export default function HomePage() {
@@ -21,11 +23,20 @@ export default function HomePage() {
   const [modelReady, setModelReady] = useState(false)
   const bridge = useOrthoBridge()
   const planFromGateway = useSimulationPlan()
-  const plan = bridge.simulationPlan ?? planFromGateway
+  const p09 = useP09Status()
+  const live = useLivePlan(p09.status, p09.online, mode === 'simulation')
+  const livePlan = mode === 'simulation' ? live?.plan ?? null : null
+  const plan = livePlan ?? bridge.simulationPlan ?? planFromGateway
+  const liveExecution = useMemo<SimulationExecution | null>(() => (
+    live && mode === 'simulation'
+      ? { id: live.id, sessionId: 'P09', planId: 'P09-LIVE', steps: live.plan.steps }
+      : null
+  ), [live, mode])
+  const execution = liveExecution ?? bridge.simulationExecution
   const viewportRef = useRef<ThreeViewportHandle>(null)
   const demoOpened = useRef(false)
   const reportModelReady = useCallback((ready: boolean) => setModelReady(ready), [])
-  const navigate = (section: TopSection) => { setTopSection(section); setPanelSection(topToPanel[section]); setPanelOpen(false) }
+  const navigate = (section: TopSection) => { setTopSection(section); setPanelSection(topToPanel[section]); setPanelOpen(section === 'Banc P09') }
   const selectPanel = (section: PanelSection) => {
     if (panelOpen && panelSection === section) {
       setPanelOpen(false)
@@ -34,7 +45,7 @@ export default function HomePage() {
     setPanelSection(section)
     setPanelOpen(true)
     const matchingTop: Partial<Record<PanelSection, TopSection>> = {
-      Maquette: 'Digital Twin', Workflows: 'Automatisation', 'Modèle IA': 'Modèle IA', Résultats: 'Résultats', Paramètres: 'Accueil',
+      Maquette: 'Digital Twin', 'Banc P09': 'Banc P09', Workflows: 'Automatisation', 'Modèle IA': 'Modèle IA', Résultats: 'Résultats', Paramètres: 'Accueil',
     }
     setTopSection(matchingTop[section] ?? 'Accueil')
   }
@@ -72,7 +83,7 @@ export default function HomePage() {
         ref={viewportRef}
         mode={mode}
         plan={plan}
-        execution={bridge.simulationExecution}
+        execution={execution}
         onReadyChange={reportModelReady}
         onCameraStart={bridge.startAcquisition}
         onCameraStats={bridge.publishAcquisitionFrames}
