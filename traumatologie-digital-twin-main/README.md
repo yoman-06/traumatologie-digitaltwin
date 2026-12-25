@@ -7,10 +7,11 @@ React, la scène Three.js, la salle 3D et les GLB d'origine sont conservés.
 
 Depuis l'intégration `integration/orthoalign-gpu-live`, l'application reçoit la
 télémétrie temps réel du contrôleur Jetson et synchronise la maquette avec les
-consignes du banc **OA5-S7B** (120–180° pour S7, hexapode six axes), via ROS 2/
-rosbridge, WebSocket ou SSE. Le rendu WebGL s'exécute dans le navigateur (DGX
-avec session graphique accélérée, ou PC) ; **le serveur d'interface ne déporte
-pas le rendu WebGL**.
+consignes du banc **OA6-P09** (120–180° pour S7, hexapode six axes), via ROS 2/
+rosbridge, WebSocket ou SSE. Le Twin est servi sur le **PC de visualisation**
+(sans DGX) et son rendu WebGL s'exécute dans un navigateur Windows affiché par
+**Sunshine/Moonlight** ; **le serveur WSL d'interface ne déporte pas le rendu
+WebGL**.
 
 ![Campagne en mode synthétique](docs/screenshots/live-campaign-synthetic.png)
 
@@ -38,9 +39,11 @@ aucun mouvement physique. La capture réelle sera réalisée sur la Jetson.*
   sans rendu React à 10 Hz ; canal WebSocket `/heartbeat` indépendant du thread
   principal.
 - `src/components/P09CampaignPanel.tsx` : quatre actions principales —
-  **Armer**, **Simuler une fracture**, **Valider le retour IK**, **STOP** —
-  plus les mesures image et le trajet de retour. Confirmation obligatoire,
-  amplitude 30/65/100 %, aucun choix manuel de scénario.
+  **Armer**, **Fracture**, **Valider**, **STOP** — plus les actions
+  contextuelles explicites de reprise, les mesures image, le trajet inverse des
+  consignes et les résidus non bloquants. Confirmation obligatoire, aucun
+  sélecteur d'amplitude, aucun choix manuel de scénario. STOP reste toujours
+  cliquable, même pendant une requête.
 - `src/components/ThreeViewport.tsx` : applique les matrices 4×4 de
   `commanded_transform` aux groupes T01/chariot, T02/plateforme, palonniers et
   bielles ; interpolation des positions, SLERP des rotations, `requestAnimationFrame`,
@@ -72,9 +75,12 @@ cp .env.example .env.local
 ./START_DGX.sh
 ```
 
-Le script vérifie la liaison, construit l'application, choisit les URL et lance
-Vite. Sans session graphique, ouvrir l'URL affichée depuis un PC WebGL 2.
-Pour le mode développement : `./START_DGX.sh --dev` ou `npm run dev`.
+Le script historique s'appelle `START_DGX.sh` ; il vérifie la liaison, construit
+l'application, lance Vite et ouvre le navigateur Windows via `cmd.exe` (sauf
+`--no-open`). Le service `SunshineService` est déjà actif sur ce PC ; se
+connecter en Moonlight et ouvrir le navigateur dans la session Windows sur
+`http://127.0.0.1:5173/`. Pour le mode développement :
+`./START_DGX.sh --dev` ou `npm run dev`.
 
 ### Variables d'environnement
 
@@ -94,9 +100,10 @@ npx playwright install chromium
 npm run test:e2e:synthetic
 ```
 
-Il ouvre l'interface, arme, simule, valide le retour, vérifie la maquette
-(`data-live-*`) et exécute un second cycle sans réarmer. La capture par défaut
-est `/tmp/ortho-e2e-synthetic.png`.
+Il ouvre l'interface, arme (12 autotests + COMBO, sans sélecteur d'amplitude),
+clique **Fracture**, **Valider**, vérifie le trajet inverse des consignes et les
+résidus non bloquants (`data-live-*`), puis exécute un second cycle sans
+réarmer. La capture par défaut est `/tmp/ortho-e2e-synthetic.png`.
 
 Tests unitaires Python et API :
 
@@ -108,7 +115,7 @@ python3 -m pytest -q tests
 
 Le panneau d'origine (SEG+POSE, calibration visuelle, boutons `SEG+POSE`,
 `Tester X+1`, etc.) reste disponible lorsque le serveur répond avec l'ancien
-contrat. Il ne faut jamais le lancer en parallèle du contrôleur OA5-S7B. Le
+contrat. Il ne faut jamais le lancer en parallèle du contrôleur OA6-P09. Le
 serveur historique est dans le dépôt backend
 `hybrid_bench/server.py` et exige le même verrou matériel exclusif. Les
 webhooks et le gateway de workflows historiques restent optionnels.

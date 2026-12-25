@@ -3,14 +3,15 @@
  *
  * Sécurité : refuse de démarrer si /api/health n'annonce pas synthetic=true.
  * Ce test ne doit jamais être lancé sur le banc physique : il clique sur
- * Armer, Simuler une fracture et Valider le retour IK.
+ * Armer, Fracture, Valider, STOP (sans sélecteur d’amplitude).
  *
  * Prérequis :
- *   - contrôleur : ./START_JETSON.sh --synthetic (ou --no-ros selon le poste)
- *   - interface  : ./START_DGX.sh
+ *   - contrôleur : ./START_JETSON.sh --synthetic (sans matériel)
+ *   - interface  : ./START_DGX.sh, PC local sans DGX
  *   - navigateur : npx playwright install chromium
  *   - URLs       : ORTHO_E2E_URL (défaut http://127.0.0.1:5173)
  *                  ORTHO_E2E_API (défaut http://127.0.0.1:5000)
+ *   - quatre actions principales : Armer, Fracture, Valider, STOP
  */
 import { chromium } from 'playwright'
 
@@ -44,6 +45,9 @@ const waitLive = (rail) => page.waitForFunction((expected) => {
   return host?.getAttribute('data-live-rail') === expected && host?.getAttribute('data-live-t01-x') !== ''
 }, rail, { timeout: 120000 })
 const check = (condition, message) => { if (!condition) throw new Error(message) }
+// Le rendu WebGL logiciel (SwiftShader) peut rendre le bouton « instable »
+// pour Playwright ; le clic DOM réel reste celui du bouton.
+const clickPrimary = () => page.locator('.p09-actions button.action-primary').click({ force: true })
 
 try {
   await page.goto(`${appUrl}/`, { waitUntil: 'domcontentloaded', timeout: 60000 })
@@ -53,36 +57,56 @@ try {
     null, { timeout: 120000 })
   const source = await page.locator('.live-sync-badge').getAttribute('data-source')
   console.log('liaison télémétrie :', source)
-  await page.locator('.primary-nav .nav-link', { hasText: 'Banc P09' }).click()
+  await page.locator('.primary-nav .nav-link', { hasText: 'Banc P09' }).click({ force: true })
   await page.waitForSelector('text=Banc P09 · campagne', { timeout: 30000 })
   await page.locator('.p09-checks input[type="checkbox"]').first().check({ force: true })
   await waitPrimary('Armer')
   const before = await page.locator('.p09-panel').innerText()
   check(before.includes('ESP simulé'), 'le panneau ne signale pas ESP simulé')
   check(!before.includes('Mode 2560×1440 MJPG'), 'avertissement caméra physique affiché en synthétique')
-  await page.locator('.p09-actions button.action-primary').click()
-  await waitPrimary('Simuler une fracture')
+  check(!before.includes('Amplitude des poses'), 'sélecteur d’amplitude encore présent')
+  check(!before.includes('30 %') && !before.includes('65 %') && !before.includes('100 %'),
+    'choix d’amplitude encore visible')
+  check((await page.locator('.p09-panel select').count()) === 0, 'liste déroulante résiduelle')
+  await clickPrimary()
+  check(await page.locator('.p09-actions button', { hasText: 'STOP' }).isEnabled(),
+    'STOP doit rester actif pendant l’armement')
+  await waitPrimary('Fracture')
+  check((await page.locator('.p09-actions button').count()) === 2,
+    'actions normales : Fracture + STOP uniquement')
   await waitLive('180')
   const armData = await dataset()
   check(armData.liveT01X === '-0.0060', `T01 attendu à -0.0060 m, reçu ${armData.liveT01X}`)
-  await page.locator('.p09-actions button.action-primary').click()
-  await waitPrimary('Valider le retour IK')
-  await page.locator('.p09-actions button.action-primary').click()
-  await waitPrimary('Simuler une fracture')
+  await clickPrimary()
+  await waitPrimary('Valider')
+  check((await page.locator('.p09-actions button').count()) === 2,
+    'actions normales : Valider + STOP uniquement')
+  await clickPrimary()
+  await waitPrimary('Fracture')
+  check((await page.locator('.p09-actions button').count()) === 2,
+    'actions normales : Fracture + STOP uniquement')
   await waitLive('120')
   check((await dataset()).liveT01X === '0.0100', 'T01 attendu à +0.0100 m après retour')
   const panel = await page.locator('.p09-panel').innerText()
   check(panel.includes('Retour validé'), 'le retour IK n’est pas marqué validé')
+  check(panel.includes('Trajet inverse des consignes'), 'statut de retour explicite absent')
   check((await page.locator('.p09-live-section', { hasText: 'Trajet de retour' }).count()) === 1,
     'section trajet absente')
+  check((await page.locator('.p09-live-section', { hasText: 'Résidus de retour' }).count()) === 1,
+    'section résidus absente')
+  check(panel.includes('non bloquants'), 'les résidus doivent être annoncés non bloquants')
   check(!panel.includes('Scénario suivant'), 'bouton Scénario suivant interdit')
   check(!panel.includes('Démo'), 'libellé Démo dans la campagne')
   check((await page.locator('.p09-view-image').count()) === 2, 'deux vues caméra attendues')
   // Deuxième cycle sans réarmer, exigence explicite du cahier des charges.
-  await page.locator('.p09-actions button.action-primary').click()
-  await waitPrimary('Valider le retour IK')
-  await page.locator('.p09-actions button.action-primary').click()
-  await waitPrimary('Simuler une fracture')
+  await clickPrimary()
+  await waitPrimary('Valider')
+  check((await page.locator('.p09-actions button').count()) === 2,
+    'actions normales : Valider + STOP uniquement')
+  await clickPrimary()
+  await waitPrimary('Fracture')
+  check((await page.locator('.p09-actions button').count()) === 2,
+    'actions normales : Fracture + STOP uniquement')
   await waitLive('120')
   console.log('deux cycles terminés · source', source, '· console', consoleErrors.length, 'erreurs (gateway non lancé ignoré)')
   await page.screenshot({ path: process.env.ORTHO_E2E_SCREENSHOT || '/tmp/ortho-e2e-synthetic.png', timeout: 30000 })

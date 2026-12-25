@@ -151,8 +151,8 @@ function LegacyP09Panel({ status, online }: { status: P09Status | null; online: 
 
 /**
  * Le panneau Banc P09 garde le contrôleur SEG+POSE d'origine pour l'ancien
- * serveur P09_REAL. Avec le contrôleur intégré OA5-S7B, il affiche le cycle
- * opérateur Armer / Simuler / Valider le retour IK / STOP.
+ * serveur P09_REAL. Avec le contrôleur intégré OA6-P09, il affiche le cycle
+ * opérateur Armer / Fracture / Valider / STOP.
  */
 export default function P09BenchPanel({ telemetryOnline = false, telemetrySource = 'offline' }: {
   telemetryOnline?: boolean

@@ -5,7 +5,7 @@ matériel est le processus ``orthoalign_live`` sur la Jetson. Ce serveur ne
 charge plus OpenCV, NumPy, pyserial ni les anciens modules ``hybrid`` ; il relaie
 les routes historiques vers ce contrôleur distant.
 
-Utilisation (poste de visualisation / DGX) :
+Utilisation (PC de visualisation, sans DGX) :
 
     ORTHO_JETSON_API=http://192.168.1.42:5000 python server.py
 

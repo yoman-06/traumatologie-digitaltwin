@@ -15,11 +15,10 @@ type Props = {
 type ViewMode = 'ai' | 'live'
 const AXIS_LABELS = ['X', 'Y', 'Z', 'R', 'P', 'Yaw']
 const AXIS_UNITS = ['mm', 'mm', 'mm', '°', '°', '°']
-const AMPLITUDES = [
-  { value: 30, label: '30 % — jeu réduit' },
-  { value: 65, label: '65 % — intermédiaire' },
-  { value: 100, label: '100 % — amplitude du plan' },
-]
+function shortLabel(a: P09Action) {
+  const names: Record<string,string> = { arm: 'Armer', simulate: 'Fracture', return: 'Valider', stop: 'STOP' }
+  return names[a.command] ?? a.label
+}
 
 function LiveView({ index, mode }: { index: 0 | 1; mode: ViewMode }) {
   const [src, setSrc] = useState('')
@@ -51,22 +50,16 @@ function ActionIcon({ command }: { command: string }) {
 export default function P09CampaignPanel({ status, online, telemetryOnline = false, telemetrySource = 'offline' }: Props) {
   const [viewMode, setViewMode] = useState<ViewMode>('ai')
   const [confirm, setConfirm] = useState(false)
-  const [amplitude, setAmplitude] = useState(30)
   const [sending, setSending] = useState<string | null>(null)
   const [error, setError] = useState('')
 
-  useEffect(() => {
-    if (status?.phase === 'OFF' && typeof status.percent === 'number' && [30, 65, 100].includes(status.percent)) {
-      setAmplitude(status.percent)
-    }
-  }, [status?.phase, status?.percent])
 
   useEffect(() => {
     if (status?.phase === 'STOP' || status?.stop) setConfirm(false)
   }, [status?.phase, status?.stop])
 
   const send = useCallback(async (command: string, requiresConfirm: boolean, payload: Record<string, unknown> = {}) => {
-    if (sending) return
+    if (sending && command !== 'stop') return
     setError('')
     if (requiresConfirm && !confirm) {
       setError('Cochez la confirmation du banc avant de continuer.')
@@ -79,7 +72,6 @@ export default function P09CampaignPanel({ status, online, telemetryOnline = fal
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           ok: confirm,
-          pct: amplitude,
           g: status?.generation,
           ...payload,
         }),
@@ -92,7 +84,7 @@ export default function P09CampaignPanel({ status, online, telemetryOnline = fal
     } finally {
       setSending(null)
     }
-  }, [amplitude, confirm, sending, status?.generation])
+  }, [confirm, sending, status?.generation])
 
   const primary: P09Action | null = status?.primary_action ?? null
   const secondary: P09Action[] = status?.secondary_actions ?? []
@@ -116,6 +108,7 @@ export default function P09CampaignPanel({ status, online, telemetryOnline = fal
   const runtimeClass = status?.vision?.device === 'GPU' ? 'is-ok' : ''
   const features = status?.features ?? []
   const trajectory = status?.trajectory ?? null
+  const residual = status?.residual ?? null
   const sourceLabel = telemetrySource === 'ros2' ? 'ROS 2' : telemetrySource === 'websocket' ? 'WebSocket'
     : telemetrySource === 'sse' ? 'SSE' : 'hors ligne'
 
@@ -192,13 +185,6 @@ export default function P09CampaignPanel({ status, online, telemetryOnline = fal
 
     <div className="p09-checks">
       <label><input type="checkbox" checked={confirm} disabled={status?.phase === 'STOP' || status?.stop} onChange={(event) => setConfirm(event.target.checked)} /> Banc dégagé, arrêt matériel vérifié, plateau soutenu au démarrage, S7 initialement à 180° et course 120–180° vérifiée. Je supervise le retrait automatique de S7 et le mouvement de T02.</label>
-      {status?.phase === 'OFF' && !status?.armed ? <label className="p09-amplitude">
-        <span>Amplitude des poses</span>
-        <select value={amplitude} onChange={(event) => setAmplitude(Number(event.target.value))}>
-          {AMPLITUDES.map((entry) => <option key={entry.value} value={entry.value}>{entry.label}</option>)}
-        </select>
-        <small>Le pourcentage porte sur les poses du plateau, jamais sur la course S7.</small>
-      </label> : null}
     </div>
 
     <div className="p09-actions">
@@ -206,10 +192,9 @@ export default function P09CampaignPanel({ status, online, telemetryOnline = fal
         className="action-button action-primary"
         disabled={disabledFor(primary)}
         onClick={() => void send(primary.command, primary.requires_confirm)}
-      ><ActionIcon command={primary.command} />{sending === primary.command ? 'En cours…' : primary.label}</button> : <button className="action-button action-primary" disabled>{status?.busy ? 'Action en cours' : 'Aucune action disponible'}</button>}
+      ><ActionIcon command={primary.command} />{sending === primary.command ? 'En cours…' : shortLabel(primary)}</button> : <button className="action-button action-primary" disabled>{status?.busy ? 'Action en cours' : 'Aucune action disponible'}</button>}
       <button
         className="action-button"
-        disabled={disabledFor({ command: 'stop', label: 'STOP', requires_confirm: false })}
         onClick={() => void send('stop', false)}
       ><Square size={13} />STOP</button>
       {secondary.map((action) => <button
@@ -217,8 +202,7 @@ export default function P09CampaignPanel({ status, online, telemetryOnline = fal
         className="action-button"
         disabled={disabledFor(action)}
         onClick={() => void send(action.command, action.requires_confirm)}
-      ><ActionIcon command={action.command} />{sending === action.command ? 'En cours…' : action.label}</button>)}
-      {sending ? <button className="action-button" disabled>{sending}…</button> : null}
+      ><ActionIcon command={action.command} />{sending === action.command ? 'En cours…' : shortLabel(action)}</button>)}
     </div>
 
     {status?.action === 'stop' || status?.stop ? <p className="p09-safety">STOP verrouillé. Le logiciel ne garantit pas la suppression du couple. Inspecter le banc, soutenir la mécanique et redémarrer le service après vérification.</p> : null}
@@ -227,19 +211,31 @@ export default function P09CampaignPanel({ status, online, telemetryOnline = fal
     <section className="p09-live-section" aria-label="Trajectoire de retour préparée">
       <div className="p09-section-head"><RotateCcw size={14} /><strong>Trajet de retour</strong></div>
       {trajectory ? <p className="p09-result">
-        {trajectory.valid ? 'Trajectoire préparée et IK validée.' : 'Trajectoire refusée : ' + (trajectory.errors ?? []).map((item) => `${item.edge} ${item.reason}`).join(', ')}
+        {trajectory.valid ? 'Trajet inverse des consignes · IK validée.' : 'Trajectoire refusée : ' + (trajectory.errors ?? []).map((item) => `${item.edge} ${item.reason}`).join(', ')}
         {trajectory.valid ? ' Pose → axe X → HOME, par poses absolues inversées (jamais −q).' : ''}
       </p> : <p className="p09-note">Le trajet de retour sera préparé après la mesure de la fracture.</p>}
       {trajectory?.ik_preview ? <p className="p09-devices">Aperçu IK six axes : {trajectory.ik_preview.delta_deg.map((value) => value.toFixed(1) + '°').join(' · ')}</p> : null}
     </section>
 
+    {residual ? <section className="p09-live-section" aria-label="Résidus de retour">
+      <div className="p09-section-head"><Activity size={14} /><strong>Résidus de retour · non bloquants</strong></div>
+      {residual.available ? residual.views.map((entry) => <div key={`residual-${entry.view}`} className="p09-feature">
+        <b>{entry.view}</b>
+        <span>{`Δ jeu ${entry.delta.gap_px >= 0 ? '+' : ''}${entry.delta.gap_px.toFixed(1)} px · Δ latéral ${entry.delta.lateral_px >= 0 ? '+' : ''}${entry.delta.lateral_px.toFixed(1)} px · Δ angle ${entry.delta.angle_deg >= 0 ? '+' : ''}${entry.delta.angle_deg.toFixed(2)}°`}</span>
+        <small>{'observé'}</small>
+        <p>{entry.cause}</p>
+      </div>) : <p className="p09-note">Mesure finale indisponible · aucune valeur inventée.</p>}
+      <p className="p09-safety">Résidus affichés à titre de contrôle ; ils ne bloquent pas un essai déjà revenu en sécurité. Aucun asservissement visuel : le trajet est une suite de consignes firmware.</p>
+    </section> : null}
+
     <section className="p09-live-section" aria-label="Mesures image">
       <div className="p09-section-head"><Camera size={14} /><strong>Mesures image · YOLO SEG + OpenCV</strong></div>
       {features.length === 0 ? <p className="p09-note">Aucune mesure image disponible pour le moment.</p> : features.map((feature, index) => <div key={`${feature.view}-${index}`} className="p09-feature">
         <b>{feature.view}</b>
-        {feature.s ? <span>{`X ${feature.s[0].toFixed(1)} px · décalage ${feature.s[1] >= 0 ? '+' : ''}${feature.s[1].toFixed(1)} px · angle ${feature.s[2] >= 0 ? '+' : ''}${feature.s[2].toFixed(2)}°`}</span> : <span>incomplet</span>}
+        {feature.s ? <span>{feature.step ? `${feature.step} · ` : ''}{`X ${feature.s[0].toFixed(1)} px · décalage ${feature.s[1] >= 0 ? '+' : ''}${feature.s[1].toFixed(1)} px · angle ${feature.s[2] >= 0 ? '+' : ''}${feature.s[2].toFixed(2)}°`}</span> : <span>{feature.step ? `${feature.step} · ` : ''}incomplet</span>}
         {feature.confidence != null ? <small>{Math.round(feature.confidence * 100)} %</small> : null}
-        <p>{feature.message}</p>
+        <p>{feature.message}{feature.cause ? ` · ${feature.cause}` : ''}</p>
+        {feature.variation ? <p className="p09-variation">{`Variation ${feature.variation.gap_px != null ? `jeu ${feature.variation.gap_px >= 0 ? '+' : ''}${feature.variation.gap_px.toFixed(1)} px` : ''}${feature.variation.lateral_px != null ? ` · latéral ${feature.variation.lateral_px >= 0 ? '+' : ''}${feature.variation.lateral_px.toFixed(1)} px` : ''}${feature.variation.angle_deg != null ? ` · angle ${feature.variation.angle_deg >= 0 ? '+' : ''}${feature.variation.angle_deg.toFixed(2)}°` : ''}${feature.variation.t01_px != null ? ` · T01 ${feature.variation.t01_px.toFixed(1)} px` : ''}${feature.variation.t02_px != null ? ` · T02 ${feature.variation.t02_px.toFixed(1)} px` : ''}`}</p> : null}
       </div>)}
       <p className="p09-safety">Mesures en pixels et degrés projetés. Aucune conversion métrique sans calibration géométrique. Les images valident les étapes ; elles ne calculent pas la consigne 6D. Le firmware recalcule l’IK du trajet inverse.</p>
     </section>

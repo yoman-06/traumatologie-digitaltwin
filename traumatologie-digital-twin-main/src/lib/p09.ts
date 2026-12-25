@@ -13,9 +13,22 @@ export type P09Feature = {
   message: string
   valid: boolean
   s: number[] | null
+  tips?: number[][]
+  axes?: Array<{ fragment: string; slope: number; intercept: number }>
   confidence: number | null
   units?: { s: string[]; tips: string }
   synthetic?: boolean
+  step?: string
+  cause?: string
+  aggregated?: number
+  variation?: {
+    gap_px?: number
+    lateral_px?: number
+    angle_deg?: number
+    t01_px?: number
+    t02_px?: number
+  } | null
+  method?: string
 }
 
 export type P09CameraInfo = {
@@ -65,7 +78,7 @@ export type P09Status = {
   models: boolean
   probe_ok: boolean
   devices: { TOP: string | null; SIDE: string | null; ESP: string | null }
-  // Contrôleur intégré OA5-S7B
+  // Contrôleur intégré OA6-P09
   server?: string
   protocol?: string
   synthetic?: boolean
@@ -111,4 +124,17 @@ export type P09Status = {
   safety?: string
   action?: string
   error?: string
+  residual?: {
+    available: boolean
+    step: string
+    message: string
+    views: Array<{
+      view: string
+      s: number[]
+      base_s: number[]
+      delta: { gap_px: number; lateral_px: number; angle_deg: number }
+      cause: string
+    }>
+  } | null
+  measurement_checks?: Array<{ step: string; attempt: number; accepted: boolean; cause: string; at: string }>
 }

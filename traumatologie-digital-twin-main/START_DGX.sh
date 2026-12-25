@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
-# ORTHOALIGN AI — lancement du Digital Twin original sur DGX / poste de visualisation.
-# Le rendu WebGL s'effectue dans le navigateur de cette machine ; ce script
-# n'ouvre aucun port série et aucune caméra.
+# ORTHOALIGN AI — lancement du Digital Twin original sur PC (sans DGX).
+# Le rendu WebGL s'effectue dans le navigateur de ce PC (Sunshine/Moonlight
+# ou session locale) ; ce script n'ouvre aucun port série et aucune caméra.
 #
 # Deux liaisons configurables :
+# Sans DGX : le Twin est servi sur ce PC ; demain la Jetson expose l'API et ROS 2.
 #   ORTHO_TRANSPORT=direct  ROS 2 / rosbridge et API sur le réseau (principal)
 #   ORTHO_TRANSPORT=ssh     tunnel SSH local (secours, automatique si le direct échoue)
 #   ORTHO_TRANSPORT=auto    direct puis repli SSH si ORTHO_JETSON_SSH est défini
@@ -251,19 +252,24 @@ echo "Contrôleur : ${VITE_P09_SERVER}"
 echo "ROS 2      : ${VITE_ROSBRIDGE_URL} (puis WebSocket ${VITE_TELEMETRY_WS}, puis SSE)"
 echo "Interface  : http://127.0.0.1:${TWIN_PORT}/"
 if [[ -n "$LAN_IP" ]]; then
-  echo "Depuis un PC : http://${LAN_IP}:${TWIN_PORT}/ (le PC effectue alors le rendu WebGL)"
+  echo "Depuis un navigateur du PC : http://127.0.0.1:${TWIN_PORT}/"
+  echo "Depuis un client Moonlight : partager le bureau Windows où ce navigateur est ouvert"
 fi
 echo
-echo "IMPORTANT : héberger ce serveur ne déporte pas le rendu. Pour utiliser le"
-echo "GPU du DGX, ouvrir le navigateur dans une session graphique accélérée du DGX"
-echo "(ou utiliser un PC WebGL 2). Sans session graphique, le script n'ouvre rien."
+echo "IMPORTANT : héberger ce serveur ne déporte pas le rendu WebGL."
+echo "Sur ce PC, ouvrir le navigateur (session locale ou Sunshine/Moonlight) sur"
+echo "http://127.0.0.1:${TWIN_PORT}/. Le serveur WSL ne rend pas la 3D."
 echo "Les commandes du banc passent par le contrôleur Jetson ; aucun matériel local."
+
+if [[ "$NO_OPEN" == "0" ]]; then
+  if command -v cmd.exe >/dev/null 2>&1; then
+    cmd.exe /c start "" "http://127.0.0.1:${TWIN_PORT}/" >/dev/null 2>&1 || true
+  elif command -v xdg-open >/dev/null 2>&1; then
+    xdg-open "http://127.0.0.1:${TWIN_PORT}/" >/dev/null 2>&1 || true
+  fi
+fi
 echo "Garder ce terminal ouvert. Ctrl-C arrête le serveur et le tunnel SSH."
 echo "======================================================================"
-
-if [[ "$NO_OPEN" != "1" && -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]] && command -v xdg-open >/dev/null 2>&1; then
-  xdg-open "http://127.0.0.1:${TWIN_PORT}/" >/dev/null 2>&1 &
-fi
 
 if [[ -t 1 ]] && command -v tail >/dev/null 2>&1; then
   tail --pid="$VITE_PID" -n 0 -f logs/dgx/vite.log &

@@ -606,7 +606,7 @@ button:focus-visible, a:focus-visible, input:focus-visible { outline: 2px solid 
   .p09-views { grid-template-columns: 1fr; }
 }
 
-/* --- Campagne OA5-S7B et synchronisation temps réel ----------------------- */
+/* --- Campagne OA6-P09 et synchronisation temps réel ----------------------- */
 .p09-engine {
   margin: 0;
   padding: 5px 7px;
@@ -633,27 +633,6 @@ button:focus-visible, a:focus-visible, input:focus-visible { outline: 2px solid 
 }
 .p09-swap:hover:not(:disabled) { border-color: rgba(50, 190, 255, .72); background: rgba(10, 112, 172, .6); }
 .p09-swap:disabled { opacity: .4; cursor: not-allowed; }
-.p09-amplitude {
-  display: grid !important;
-  grid-template-columns: auto 1fr;
-  gap: 4px 8px;
-  align-items: center;
-  padding: 7px 8px;
-  border: 1px solid rgba(118, 170, 205, .2);
-  border-radius: 8px;
-  background: rgba(4, 22, 40, .3);
-}
-.p09-amplitude span { color: #b6d0e2; font-size: 9px; font-weight: 700; }
-.p09-amplitude select {
-  min-height: 30px;
-  border: 1px solid rgba(130, 190, 225, .32);
-  border-radius: 7px;
-  color: #eff8ff;
-  background: rgba(3, 21, 39, .85);
-  font: inherit;
-  font-size: 9px;
-}
-.p09-amplitude small { grid-column: 1 / -1; color: #8eabc0; font-size: 8.5px; line-height: 1.4; }
 .p09-live-section {
   display: flex;
   flex-direction: column;
@@ -670,6 +649,7 @@ button:focus-visible, a:focus-visible, input:focus-visible { outline: 2px solid 
 .p09-feature span { color: #e9f6ff; font: 9px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; }
 .p09-feature small { color: #83e2c8; font-size: 8px; }
 .p09-feature p { grid-column: 1 / -1; margin: 0; color: #9cb8cb; font-size: 8.5px; line-height: 1.4; }
+.p09-feature p.p09-variation { color: #8ee8ff; font-size: 8px; }
 
 .live-sync-badge {
   position: absolute;
