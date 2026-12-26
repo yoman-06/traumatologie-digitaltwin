@@ -130,7 +130,7 @@ export default function HomePage() {
       {liveServer && <div className="bench-quick">
         {bench.error && <span role="alert">{bench.error}</span>}
         {!p09.status?.workflows && <span role="alert">Mettre à jour le contrôleur OA6 sur la Jetson</span>}
-        {!running && !p09.status?.stop && <button disabled={!p09.status?.workflows || !modelReady || !p09.online} onClick={startSession}>Démarrer la session</button>}
+        {!running && <button disabled={!p09.status?.workflows || !modelReady || !p09.online} onClick={startSession}>Démarrer la session</button>}
         {running && <button onClick={() => navigate('Banc P09')}>Commandes du banc</button>}
         <button className="bench-stop" onClick={() => void bench.send('stop')}>STOP</button>
       </div>}

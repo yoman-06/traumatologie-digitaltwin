@@ -60,7 +60,7 @@ export default function BottomControlPanel({
           <div className="panel-heading"><SlidersHorizontal size={19} /><h3>Session OA6</h3></div>
           <p className="plan-note">Les deux vues suivent le même banc. Simulation affiche les consignes en 3D. Démo affiche les caméras TOP et SIDE.</p>
           <button className="action-button action-primary" onClick={running ? () => onSelect('Banc P09') : onStart}
-            disabled={!p09.online || p09.status?.stop}>{running ? 'Commandes du banc' : 'Démarrer la session'}</button>
+            disabled={!p09.online || p09.status?.busy}>{running ? 'Commandes du banc' : 'Démarrer la session'}</button>
         </>}
         {displayedSection === 'Paramètres' && !bench && <>
           <div className="panel-heading"><SlidersHorizontal size={19} /><h3>{simulation ? 'Plan de correction' : 'Mode démo vision'}</h3><span className="demo-data-label">{simulation ? 'PLAN M4' : 'CAMÉRA'}</span></div>
@@ -99,7 +99,7 @@ export default function BottomControlPanel({
           <p className="camera-view-note">{simulation ? 'Vue perspective · maquette hexapode, servos et fragments osseux.' : 'Vue perspective · vous pouvez regarder au-dessus et sous la salle.'}</p>
         </div>}
         {displayedSection === 'Banc P09' && <P09BenchPanel {...p09} telemetryOnline={telemetryOnline} telemetrySource={telemetrySource} />}
-        {displayedSection === 'Workflows' && <WorkflowPanel acquisitionStatus={bench ? workflow.acquisitionStatus : undefined} stopped={p09.status?.stop} session={session} onStart={onStart} onStop={onStop} mode={mode} running={running} plan={plan} />}
+        {displayedSection === 'Workflows' && <WorkflowPanel acquisitionStatus={bench ? workflow.acquisitionStatus : undefined} stopped={bench ? p09.status?.busy : p09.status?.stop} session={session} onStart={onStart} onStop={onStop} mode={mode} running={running} plan={plan} />}
         {displayedSection === 'Modèle IA' && <AIModelPanel plan={plan} mode={mode} />}
         {displayedSection === 'Résultats' && bench && <section className="panel-detail">
           <div className="panel-heading"><Workflow size={19} /><h3>Résultats OA6</h3></div>

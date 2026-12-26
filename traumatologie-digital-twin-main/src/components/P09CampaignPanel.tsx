@@ -32,7 +32,7 @@ function LiveView({ index, mode }: { index: 0 | 1; mode: ViewMode }) {
     const timer = window.setInterval(load, mode === 'ai' ? 600 : 250)
     return () => { alive = false; window.clearInterval(timer) }
   }, [index, mode])
-  return <img className="p09-view-image" src={src} alt={`Vue ${index === 0 ? 'TOP' : 'SIDE'}`} />
+  return <img className="p09-view-image" src={src || undefined} alt={`Vue ${index === 0 ? 'TOP' : 'SIDE'}`} />
 }
 
 function StatusPill({ ok, label }: { ok: boolean; label: string }) {
@@ -90,7 +90,7 @@ export default function P09CampaignPanel({ status, online, telemetryOnline = fal
   }, [confirm, sending, status?.generation, status?.workflows?.plan?.plan_id])
 
   const wf = status?.workflows
-  const primary: P09Action | null = !wf?.active && !status?.stop
+  const primary: P09Action | null = !wf?.active
     ? { command: 'session', label: 'Démarrer la session', requires_confirm: false }
     : status?.primary_action ?? null
   const secondary: P09Action[] = status?.secondary_actions ?? []
@@ -121,6 +121,7 @@ export default function P09CampaignPanel({ status, online, telemetryOnline = fal
     : telemetrySource === 'sse' ? 'SSE' : 'hors ligne'
 
   const disabledFor = (action: P09Action) => {
+    if (action.command === 'session' && status?.stop) return !wf || !online || busy
     if (action.command === 'stop') return !online
     if (blocked || busy || !presetsEnabled || !wf) return true
     if (action.command === 'return' && (!preset || !wf.plan || wf.decision || submittedPlan === wf.plan.plan_id)) return true
@@ -204,7 +205,7 @@ export default function P09CampaignPanel({ status, online, telemetryOnline = fal
       <div className="p09-pose">Déplacement calculé · {['x','y','z','roll','pitch','yaw'].map(axis => (wf.plan!.proposed_movement as Record<string, number>)['delta_' + axis]).join(' / ')}</div>
     </section>}
 
-    {wf?.active && <div className="p09-checks">
+    {wf?.active && !status?.stop && <div className="p09-checks">
       <label><input type="checkbox" checked={confirm} disabled={status?.phase === 'STOP' || status?.stop} onChange={(event) => setConfirm(event.target.checked)} /> Banc dégagé, arrêt matériel vérifié, plateau soutenu au démarrage, S7 initialement à 180° et course 120–180° vérifiée. Je supervise le retrait automatique de S7 et le mouvement de T02.</label>
     </div>}
 
