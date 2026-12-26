@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import * as ROSLIB from 'roslib'
 import type { JsonRecord, WorkflowDetails } from '../types/workflow'
 import type { OrthoMode, SimulationExecution, SimulationMessage, SimulationPlan } from '../types/simulation'
-import { ROSBRIDGE_URL } from '../lib/endpoints'
+import { ROSBRIDGE_URL, USE_ROSBRIDGE } from '../lib/endpoints'
 
 export type Decision = 'VALIDER' | 'REJETER' | 'ANNULER'
 
@@ -245,6 +245,7 @@ export function useOrthoBridge() {
   }, [])
 
   useEffect(() => {
+    if (!USE_ROSBRIDGE) return
     let disposed = false
     let reconnectTimer: number | undefined
     const ros = new ROSLIB.Ros({ url: ROS_WS_URL })

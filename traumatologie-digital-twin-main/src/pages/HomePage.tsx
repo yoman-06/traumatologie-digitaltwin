@@ -9,6 +9,7 @@ import { useOrthoBridge } from '../hooks/useOrthoBridge'
 import { useSimulationPlan } from '../hooks/useSimulationPlan'
 import { useP09Status } from '../hooks/useP09Status'
 import { useLivePlan } from '../hooks/useLivePlan'
+import { useBenchSession } from '../hooks/useBenchSession'
 import { useLiveTelemetry } from '../hooks/useLiveTelemetry'
 
 const topToPanel: Record<TopSection, PanelSection> = {
@@ -20,12 +21,12 @@ export default function HomePage() {
   const [panelSection, setPanelSection] = useState<PanelSection>('Paramètres')
   const [panelOpen, setPanelOpen] = useState(false)
   const [mode, setMode] = useState<OrthoMode>('simulation')
-  const [running, setRunning] = useState(false)
+  const [legacyRunning, setRunning] = useState(false)
   const [modelReady, setModelReady] = useState(false)
   const bridge = useOrthoBridge()
-  const planFromGateway = useSimulationPlan()
   const p09 = useP09Status()
   const liveServer = p09.status?.server === 'orthoalign_live'
+  const planFromGateway = useSimulationPlan(p09.checked && !liveServer)
   // La télémétrie démarre après le chargement des GLB : le parsing de la salle
   // ne doit pas déclencher un faux repli de la liaison ROS 2.
   const telemetry = useLiveTelemetry(liveServer && modelReady)
@@ -37,12 +38,18 @@ export default function HomePage() {
       ? { id: live.id, sessionId: 'P09', planId: 'P09-LIVE', steps: live.plan.steps }
       : null
   ), [live, mode, liveServer])
-  const liveSync = liveServer && mode === 'simulation'
+  const liveSync = liveServer
+  const bench = useBenchSession(p09.status, p09.online, telemetry.connection.online)
+  const running = liveServer ? bench.running : legacyRunning
+  const workflow = liveServer ? bench.workflow : bridge.workflow
+  const session = liveServer ? { ...bridge.session, connected: p09.online,
+    sessionId: p09.status?.workflows?.session_id || '',
+    state: bench.pending ? 'WAIT_DECISION' : p09.status?.phase || '',
+    status: workflow.sessionStatus } : bridge.session
   // En mode synchronisé, le moteur d'animation de simulation est désactivé :
   // seules les consignes reçues du contrôleur déplacent la maquette.
   const execution = liveSync ? null : liveExecution ?? bridge.simulationExecution
   const viewportRef = useRef<ThreeViewportHandle>(null)
-  const demoOpened = useRef(false)
   const liveFocused = useRef(false)
   const reportModelReady = useCallback((ready: boolean) => setModelReady(ready), [])
   const navigate = (section: TopSection) => { setTopSection(section); setPanelSection(topToPanel[section]); setPanelOpen(section === 'Banc P09') }
@@ -74,28 +81,25 @@ export default function HomePage() {
     }
   }, [liveServer, mode, modelReady, p09.status])
 
-  // Le mode démo ouvre la caméra et la segmentation dès que la salle est prête.
-  useEffect(() => {
-    if (!modelReady) {
-      demoOpened.current = false
-      return
-    }
-    if (mode !== 'demo' || demoOpened.current) return
-    demoOpened.current = true
-    viewportRef.current?.focusScreen()
-  }, [mode, modelReady])
-
   const changeMode = (next: OrthoMode) => {
-    if (running || next === mode) return
+    if (next === mode) return
     setMode(next)
   }
   const startSession = () => {
-    if (running) return
+    if (running || !p09.checked) return
+    if (liveServer) {
+      navigate('Banc P09')
+      void bench.send('session')
+      return
+    }
     if (mode === 'demo') viewportRef.current?.focusScreen()
     bridge.startSession(mode)
     setRunning(true)
   }
-  const stopSession = () => { bridge.stopSession(); setRunning(false) }
+  const stopSession = () => {
+    if (liveServer) void bench.send('cancel')
+    else { bridge.stopSession(); setRunning(false) }
+  }
   const reset = () => {
     if (mode === 'simulation') viewportRef.current?.resetSimulation()
     viewportRef.current?.reset()
@@ -105,14 +109,15 @@ export default function HomePage() {
     <main className="app-shell">
       <ThreeViewport
         ref={viewportRef}
+        acquiring={!liveServer || running}
         mode={mode}
         plan={plan}
         execution={execution}
         telemetryRef={telemetry.telemetryRef}
         liveSync={liveSync}
         onReadyChange={reportModelReady}
-        onCameraStart={bridge.startAcquisition}
-        onCameraStats={bridge.publishAcquisitionFrames}
+        onCameraStart={liveServer ? undefined : bridge.startAcquisition}
+        onCameraStats={liveServer ? undefined : bridge.publishAcquisitionFrames}
       />
       <div className="scene-vignette" aria-hidden="true" />
       <TopNavigation active={topSection} onSelect={navigate} running={running} mode={mode} onModeChange={changeMode} />
@@ -122,8 +127,16 @@ export default function HomePage() {
         synthetic={Boolean(p09.status?.synthetic)}
         phase={p09.status?.phase ?? ''}
       /> : null}
-      <WorkflowFooter mode={mode} session={bridge.session} workflow={bridge.workflow} onDecision={bridge.sendDecision} />
+      {liveServer && <div className="bench-quick">
+        {bench.error && <span role="alert">{bench.error}</span>}
+        {!p09.status?.workflows && <span role="alert">Mettre à jour le contrôleur OA6 sur la Jetson</span>}
+        {!running && !p09.status?.stop && <button disabled={!p09.status?.workflows || !modelReady || !p09.online} onClick={startSession}>Démarrer la session</button>}
+        {running && <button onClick={() => navigate('Banc P09')}>Commandes du banc</button>}
+        <button className="bench-stop" onClick={() => void bench.send('stop')}>STOP</button>
+      </div>}
+      <WorkflowFooter mode={mode} session={session} workflow={workflow} onDecision={liveServer ? bench.decide : bridge.sendDecision} />
       <BottomControlPanel
+        p09={p09}
         isOpen={panelOpen}
         onClose={() => setPanelOpen(false)}
         active={panelSection}
@@ -139,8 +152,8 @@ export default function HomePage() {
         onZoomIn={() => viewportRef.current?.zoom(0.8)}
         onZoomOut={() => viewportRef.current?.zoom(1.25)}
         onFocusScreen={() => viewportRef.current?.focusScreen()}
-        session={bridge.session}
-        workflow={bridge.workflow}
+        session={session}
+        workflow={workflow}
         telemetryOnline={telemetry.connection.online}
         telemetrySource={telemetry.connection.source}
       />

@@ -25,10 +25,10 @@ export default function TopNavigation({ active, onSelect, running, mode, onModeC
       </nav>
       <div className="top-actions">
         <div className={`mode-switch ${running ? 'mode-switch-busy' : ''}`} role="group" aria-label="Mode du jumeau numérique">
-          <button type="button" className={mode === 'simulation' ? 'is-active' : ''} aria-pressed={mode === 'simulation'} disabled={running} onClick={() => onModeChange('simulation')} title="Maquette 3D et alignement virtuel">
+          <button type="button" className={mode === 'simulation' ? 'is-active' : ''} aria-pressed={mode === 'simulation'} onClick={() => onModeChange('simulation')} title="Maquette 3D et alignement virtuel">
             <Boxes size={15} /><span>Simulation</span>
           </button>
-          <button type="button" className={mode === 'demo' ? 'is-active' : ''} aria-pressed={mode === 'demo'} disabled={running} onClick={() => onModeChange('demo')} title="Caméra et segmentation osseuse">
+          <button type="button" className={mode === 'demo' ? 'is-active' : ''} aria-pressed={mode === 'demo'} onClick={() => onModeChange('demo')} title="Caméra et segmentation osseuse">
             <Video size={15} /><span>Démo</span>
           </button>
         </div>

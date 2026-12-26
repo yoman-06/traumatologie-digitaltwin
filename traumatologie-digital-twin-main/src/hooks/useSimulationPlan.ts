@@ -3,9 +3,10 @@ import type { SimulationPlan } from '../types/simulation'
 import { GATEWAY_BASE } from '../lib/endpoints'
 
 /** Charge le plan virtuel calculé par Mounir (scénario de simulation). */
-export function useSimulationPlan() {
+export function useSimulationPlan(enabled = true) {
   const [plan, setPlan] = useState<SimulationPlan | null>(null)
   useEffect(() => {
+    if (!enabled) return
     let cancelled = false
     let timer: number | undefined
     const load = async () => {
@@ -24,11 +25,11 @@ export function useSimulationPlan() {
       const ok = await load()
       if (!ok && !cancelled) timer = window.setTimeout(run, 3000)
     }
-    run()
+    timer = window.setTimeout(run, 1000)
     return () => {
       cancelled = true
       if (timer !== undefined) window.clearTimeout(timer)
     }
-  }, [])
-  return plan
+  }, [enabled])
+  return enabled ? plan : null
 }

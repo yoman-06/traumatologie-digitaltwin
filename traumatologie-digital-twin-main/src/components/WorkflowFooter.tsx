@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Activity, Camera, CheckCircle2, ChevronUp, ClipboardList, RotateCcw, XCircle } from 'lucide-react'
 import type { Decision, OrthoSessionInfo } from '../hooks/useOrthoBridge'
-import type { JsonRecord, WorkflowDetails } from '../types/workflow'
+import type { WorkflowDetails } from '../types/workflow'
 import type { OrthoMode } from '../types/simulation'
 import WorkflowDetailModal from './WorkflowDetailModal'
 
@@ -14,25 +14,6 @@ type Props = {
 
 type PanelKey = 'session' | 'acquisition' | 'plan' | 'validation' | null
 
-const SESSION_FIELDS = [
-  'session_id', 'session_status', 'acquisition_status',
-  'start_timestamp', 'stream_status', 'total_frames_received', 'completion_status', 'end_timestamp',
-]
-const ACQUISITION_FIELDS = [
-  'session_id', 'stream_id', 'acquisition_status', 'stream_status',
-  'started_at', 'frames_received', 'fps', 'quality_status',
-  'error_type', 'error_message', 'error_timestamp', 'error_status', 'resumed_at',
-]
-
-const pickFields = (data: JsonRecord | null, keys: string[]): JsonRecord | null => {
-  if (!data) return null
-  const result: JsonRecord = {}
-  for (const key of keys) {
-    if (data[key] !== undefined) result[key] = data[key]
-  }
-  return Object.keys(result).length > 0 ? result : null
-}
-
 const toneOf = (value: string) => {
   const normalized = value.trim().toUpperCase()
   if (['COMPLETED', 'SUCCESS', 'OK'].includes(normalized)) return 'is-ok'
@@ -44,7 +25,7 @@ const toneOf = (value: string) => {
 
 const display = (value: string) => value || '—'
 
-export default function WorkflowFooter({ mode, session, workflow, onDecision }: Props) {
+export default function WorkflowFooter({ session, workflow, onDecision }: Props) {
   const [open, setOpen] = useState<PanelKey>(null)
   const closePanel = useCallback(() => setOpen(null), [])
   const togglePanel = (panel: Exclude<PanelKey, null>) => setOpen((current) => current === panel ? null : panel)
@@ -58,15 +39,15 @@ export default function WorkflowFooter({ mode, session, workflow, onDecision }: 
     return () => document.removeEventListener('pointerdown', handlePointerDown)
   }, [open])
 
-  const sessionData = pickFields(workflow.session, SESSION_FIELDS)
-  const acquisitionData = pickFields(workflow.acquisition, ACQUISITION_FIELDS)
+  const sessionData = workflow.session
+  const acquisitionData = workflow.acquisition
   const planData = workflow.plan
   const validationData = workflow.validation
   const sessionValue = display(workflow.sessionStatus)
   const acquisitionValue = display(workflow.acquisitionStatus)
   const planValue = display(workflow.planStatus)
   const validationValue = display(String(validationData?.final_status ?? ''))
-  const canDecide = mode === 'simulation' && session.state === 'WAIT_DECISION'
+  const canDecide = session.state === 'WAIT_DECISION'
 
   const decide = (decision: Decision) => {
     onDecision(decision)

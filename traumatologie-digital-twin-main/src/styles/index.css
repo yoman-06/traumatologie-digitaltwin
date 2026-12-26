@@ -683,3 +683,18 @@ button:focus-visible, a:focus-visible, input:focus-visible { outline: 2px solid 
   .live-sync-badge { top: 94px; font-size: 8px; }
   .live-sync-badge small { display: none; }
 }
+
+.bench-quick {
+  position: fixed; top: 104px; left: 22px; z-index: 32;
+  display: flex; gap: 8px; flex-wrap: wrap; max-width: min(355px, 42vw);
+}
+.bench-quick button, .bench-quick span {
+  border-radius: 10px; border: 1px solid #81c9fb; padding: 10px 13px;
+  color: #fff; background: #074973; font-size: 12px; font-weight: 700;
+  box-shadow: 0 3px 12px #082b4b33;
+}
+.bench-quick button { cursor: pointer; font-weight: 700; }
+.bench-quick button:disabled { opacity: .55; cursor: wait; }
+.bench-quick .bench-stop, .bench-quick span { background: #a32235; border-color: #ffadb7; }
+.p09-actions .action-button { font-size: 12px; }
+.p09-actions { position: sticky; bottom: 0; background: #142e44; padding: 6px; border-radius: 10px; z-index: 3; }

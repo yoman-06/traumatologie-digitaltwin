@@ -335,6 +335,7 @@ type LiveTarget = {
 }
 type Props = {
   mode: OrthoMode
+  acquiring?: boolean
   plan: SimulationPlan | null
   execution: SimulationExecution | null
   onReadyChange: (ready: boolean) => void
@@ -345,8 +346,12 @@ type Props = {
 }
 
 const ThreeViewport = forwardRef<ThreeViewportHandle, Props>(function ThreeViewport(
-  { mode, plan, execution, onReadyChange, onCameraStart, onCameraStats, telemetryRef, liveSync = false }, ref,
+  { mode, acquiring = true, plan, execution, onReadyChange, onCameraStart, onCameraStats, telemetryRef, liveSync = false }, ref,
 ) {
+  const modeRef = useRef(mode)
+  modeRef.current = mode
+  const acquiringRef = useRef(acquiring)
+  acquiringRef.current = acquiring
   const hostRef = useRef<HTMLDivElement>(null)
   const cameraRef = useRef<THREE.PerspectiveCamera | null>(null)
   const controlsRef = useRef<OrbitControls | null>(null)
@@ -419,16 +424,15 @@ const ThreeViewport = forwardRef<ThreeViewportHandle, Props>(function ThreeViewp
       }
     },
     focusScreen: () => { focusScreenRef.current?.() },
-    resetSimulation,
+    resetSimulation: () => liveSyncRef.current ? focusScreenRef.current?.() : resetSimulation(),
   }), [resetSimulation, mode])
 
   useEffect(() => {
     const host = hostRef.current
     if (!host) return
     let disposed = false
-    const simMode = mode === 'simulation'
     setStatus('loading')
-    setMessage(simMode ? 'Chargement de la salle et de la maquette 3D…' : 'Chargement de la salle opératoire…')
+    setMessage('Chargement de la salle et de la maquette 3D…')
     onReadyChange(false)
     simNodesRef.current = {}
     simHomeRef.current = {}
@@ -451,7 +455,7 @@ const ThreeViewport = forwardRef<ThreeViewportHandle, Props>(function ThreeViewp
     renderer.shadowMap.enabled = true
     renderer.shadowMap.type = THREE.PCFSoftShadowMap
     renderer.domElement.className = 'room-canvas'
-    renderer.domElement.setAttribute('aria-label', simMode ? 'Vue 3D de la salle et de la maquette hexapode' : 'Vue 3D de la salle opératoire')
+    renderer.domElement.setAttribute('aria-label', 'Vue 3D de la salle et de la maquette hexapode')
     host.appendChild(renderer.domElement)
     const composer = new EffectComposer(renderer)
     const renderPass = new RenderPass(scene, camera)
@@ -526,7 +530,21 @@ const ThreeViewport = forwardRef<ThreeViewportHandle, Props>(function ThreeViewp
     let lastTickCount = 0
     let lastTickTime = 0
     let lastFrameAt = 0
-    let retryTimer: number | undefined
+    const retryTimers: number[] = []
+    const video = document.createElement('canvas')
+    video.width = 1920
+    video.height = 624
+    const ctx = video.getContext('2d')!
+    function drawView(index: number, image?: HTMLImageElement) {
+      const x = index * 960
+      ctx.fillStyle = '#091827'
+      ctx.fillRect(x, 0, 960, 624)
+      if (image) ctx.drawImage(image, x + 6, 75, 948, 533)
+      ctx.fillStyle = image ? '#b8edff' : '#ffc286'
+      ctx.font = 'bold 34px sans-serif'
+      ctx.fillText((index ? 'SIDE  ·  LATÉRALE' : 'TOP  ·  ZÉNITHALE') + (image ? '' : '  ·  EN ATTENTE'), x + 25, 50)
+      if (videoTexture) videoTexture.needsUpdate = true
+    }
     let statsTimer: number | undefined
     let roomFrame: THREE.Group | null = null
     let maquetteFrame: THREE.Group | null = null
@@ -547,22 +565,22 @@ const ThreeViewport = forwardRef<ThreeViewportHandle, Props>(function ThreeViewp
       currentControls.update()
     }
 
-    function pollCamera(id: number) {
+    function pollCamera(id: number, index: number) {
       if (!cameraActive || id !== cameraSession) return
       const image = new Image()
       image.crossOrigin = 'anonymous'
-      image.onload = () => {
+      const finish = (ok: boolean) => {
         if (!cameraActive || id !== cameraSession) return
-        if (videoTexture) { videoTexture.image = image; videoTexture.needsUpdate = true }
-        if (screenPlane) screenPlane.visible = true
-        frameCount += 1
-        lastFrameAt = Date.now()
-        retryTimer = window.setTimeout(() => pollCamera(id), 30)
+        drawView(index, ok ? image : undefined)
+        if (ok && index === 0) {
+          frameCount += 1
+          lastFrameAt = Date.now()
+        }
+        retryTimers[index] = window.setTimeout(() => pollCamera(id, index), ok ? 100 : 800)
       }
-      image.onerror = () => {
-        if (cameraActive && id === cameraSession) retryTimer = window.setTimeout(() => pollCamera(id), 1000)
-      }
-      image.src = `${CAMERA_SERVER}/frame?t=${Date.now()}`
+      image.onload = () => finish(true)
+      image.onerror = () => finish(false)
+      image.src = CAMERA_SERVER + '/p09/live/' + index + '?t=' + Date.now()
     }
 
     function startCamera() {
@@ -577,7 +595,10 @@ const ThreeViewport = forwardRef<ThreeViewportHandle, Props>(function ThreeViewp
       screenPlane.visible = true
       if (imagePlane) imagePlane.visible = false
       cameraStartRef.current?.()
-      pollCamera(id)
+      for (const index of [0, 1]) {
+        drawView(index)
+        pollCamera(id, index)
+      }
       statsTimer = window.setInterval(() => {
         if (!cameraActive) return
         const now = Date.now()
@@ -596,18 +617,20 @@ const ThreeViewport = forwardRef<ThreeViewportHandle, Props>(function ThreeViewp
     function stopCamera() {
       cameraActive = false
       cameraSession += 1
-      if (retryTimer !== undefined) { window.clearTimeout(retryTimer); retryTimer = undefined }
+      retryTimers.splice(0).forEach(timer => window.clearTimeout(timer))
       if (statsTimer !== undefined) { window.clearInterval(statsTimer); statsTimer = undefined }
       if (screenPlane) screenPlane.visible = false
       if (imagePlane) imagePlane.visible = true
-      fetch(`${CAMERA_SERVER}/stop`).catch(() => {})
+
     }
 
     function focusScreen() {
       const currentCamera = cameraRef.current
       const currentControls = controlsRef.current
       if (!currentCamera || !currentControls) return
-      if (simMode) {
+      cameraTweenRef.current = null
+      if (modeRef.current === 'simulation') {
+        stopCamera()
         if (!maquetteFrame || !maquetteView) return
         if (roomFrame) roomFrame.visible = false
         if (imagePlane) imagePlane.visible = false
@@ -615,6 +638,9 @@ const ThreeViewport = forwardRef<ThreeViewportHandle, Props>(function ThreeViewp
         applyCameraView(maquetteView)
         return
       }
+      if (roomFrame) roomFrame.visible = true
+      if (maquetteFrame) maquetteFrame.visible = false
+      if (roomView) applyCameraView(roomView)
       if (!screenPlane || screenWidth <= 0 || screenHeight <= 0) return
       const target = screenPlane.position.clone()
       const verticalFov = THREE.MathUtils.degToRad(currentCamera.fov)
@@ -626,7 +652,7 @@ const ThreeViewport = forwardRef<ThreeViewportHandle, Props>(function ThreeViewp
       currentCamera.position.set(target.x - distance, target.y, target.z)
       currentControls.target.copy(target)
       currentControls.update()
-      startCamera()
+      if (acquiringRef.current) startCamera()
     }
 
     function showOverview() {
@@ -664,7 +690,7 @@ const ThreeViewport = forwardRef<ThreeViewportHandle, Props>(function ThreeViewp
       previousFrameAt = frameNow
       const envelope = telemetrySourceRef.current?.current
       const liveFresh = Boolean(
-        liveSyncRef.current && simMode && envelope
+        liveSyncRef.current && envelope
         && frameNow - envelope.receivedAt < 1800
         && envelope.data.commanded_transform?.transforms,
       )
@@ -715,7 +741,9 @@ const ThreeViewport = forwardRef<ThreeViewportHandle, Props>(function ThreeViewp
         controls.target.lerpVectors(tween.startTarget,tween.endTarget,progress)
         if (raw>=1) cameraTweenRef.current=null
       }
-      controls.update(); composer.render()
+      controls.update()
+      if (cameraActive) renderer.render(scene, camera)
+      else composer.render()
     }
     animate()
 
@@ -725,9 +753,12 @@ const ThreeViewport = forwardRef<ThreeViewportHandle, Props>(function ThreeViewp
 
     ;(async () => {
       try {
+        // Let the development StrictMode cleanup cancel the first mount before fetching GLBs.
+        await Promise.resolve()
+        if (disposed) return
         const [roomModel, maquetteModel] = await Promise.all([
           loadGltf(roomModelPath),
-          simMode ? loadGltf(maquetteModelPath) : Promise.resolve(null),
+          loadGltf(maquetteModelPath),
         ])
         if (disposed) return
 
@@ -928,24 +959,25 @@ const ThreeViewport = forwardRef<ThreeViewportHandle, Props>(function ThreeViewp
           imagePlane.visible = true
           scene.add(imagePlane)
 
-          if (!simMode) {
-            screenHeight = screenSize.y * 0.9
-            screenWidth = Math.min(screenHeight * 4 / 3, screenSize.z * 0.95)
-            videoTexture = new THREE.Texture()
+          {
+            screenWidth = Math.min(screenSize.y * 0.9 * video.width / video.height, screenSize.z * 0.95)
+            screenHeight = screenWidth * video.height / video.width
+            videoTexture = new THREE.CanvasTexture(video)
+            videoTexture.colorSpace = THREE.SRGBColorSpace
             videoTexture.minFilter = THREE.LinearFilter
             videoTexture.generateMipmaps = false
-            const screenMaterial = new THREE.MeshBasicMaterial({ map: videoTexture })
+            const screenMaterial = new THREE.MeshBasicMaterial({ map: videoTexture, toneMapped: false })
             screenPlane = new THREE.Mesh(new THREE.PlaneGeometry(screenWidth, screenHeight), screenMaterial)
             screenPlane.position.set(screenBox.min.x - 0.05, screenCenter.y, screenCenter.z)
             screenPlane.rotation.y = -Math.PI / 2
             screenPlane.visible = false
             scene.add(screenPlane)
           }
-        } else if (!simMode) {
+        } else {
           console.warn('Écran mural introuvable dans le modèle de la salle.')
         }
 
-        if (simMode && maquetteModel) {
+        if (maquetteModel) {
           const nodes: Record<string, THREE.Object3D> = {}
           const home: Record<string, SimulationBaseTransform> = {}
           maquetteModel.traverse((object) => {
@@ -1066,7 +1098,18 @@ const ThreeViewport = forwardRef<ThreeViewportHandle, Props>(function ThreeViewp
       renderer.dispose()
       renderer.domElement.remove()
     }
-  }, [mode, onReadyChange])
+  }, [onReadyChange])
+
+  useEffect(() => {
+    if (status !== 'ready') return
+    if (mode === 'simulation' && acquiring && liveSync) {
+      focusScreenRef.current?.()
+    }
+    if (mode === 'demo') {
+      if (acquiring) focusScreenRef.current?.()
+      else resetViewRef.current?.()
+    }
+  }, [acquiring, status, mode, liveSync])
 
   // Un nouveau plan (début de session) remet la maquette en position home.
   useEffect(() => {

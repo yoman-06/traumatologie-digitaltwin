@@ -31,6 +31,31 @@ aucun mouvement physique. La capture réelle sera réalisée sur la Jetson.*
   `orthoalign_live`.
 - Les serveurs et tests de recherche dans `hybrid/` (SEG+POSE, banc P09).
 
+## Session OA6 et workflows
+
+Utiliser le contrôleur OA6 avec `orthoalign_live/workflows.py`. La salle et la
+maquette sont chargées une fois. Les vues Simulation et Démo suivent la même
+session et les mêmes consignes. Le passage en Démo affiche le direct des caméras
+zénithale et latérale sur le mur. Le panneau Banc P09 propose le direct et
+les captures d’analyse. La télémétrie décrit les consignes envoyées au banc.
+
+Configurer les cinq destinations sur la Jetson suivant `docs/WORKFLOWS_OA6.md`
+du backend. En transport SSH, le lanceur transfère aussi le port de rappel
+`ORTHO_CALLBACK_PORT` (8000 par défaut). Depuis WSL, pointer ngrok uniquement
+sur ce port. Les statuts WF1 et leurs détails proviennent des réponses reçues.
+Le clic sur un statut ouvre les données de la session ou des deux flux.
+
+## Trois fractures préréglées
+
+Ouvrir **Banc P09**. Le contrôleur OA6 de la Jetson choisit F1, F2 ou F3
+et affiche les consignes absolues de fracture et d’alignement. Pour ajuster
+une solution entre les cycles, modifier `alignment` dans
+`config/fracture_presets.json` sur la Jetson. Les mesures image restent
+indépendantes. Les commandes sont désactivées si l’API OA6 ne prend pas
+en charge cette campagne. Sous WSL, `START_DGX.sh` utilise rsync et un cache
+Linux pour préserver les dépendances Windows. Relancer le script après une
+modification des sources du Bureau.
+
 ## Fonctionnement de la campagne
 
 - `src/hooks/useP09Status.ts` : polling 350 ms du contrôleur (heartbeat HTTP).
@@ -38,10 +63,10 @@ aucun mouvement physique. La capture réelle sera réalisée sur la Jetson.*
   (rosbridge), repli WebSocket direct puis SSE ; messages placés dans une ref
   sans rendu React à 10 Hz ; canal WebSocket `/heartbeat` indépendant du thread
   principal.
-- `src/components/P09CampaignPanel.tsx` : quatre actions principales —
-  **Armer**, **Fracture**, **Valider**, **STOP** — plus les actions
-  contextuelles explicites de reprise, les mesures image, le trajet inverse des
-  consignes et les résidus non bloquants. Confirmation obligatoire, aucun
+- `src/components/P09CampaignPanel.tsx` gère **Démarrer la session**, **Armer**,
+  **Simuler une fracture**, puis **Valider**, **Rejeter** ou **Annuler**.
+  Rejeter renouvelle les mesures et le plan sans mouvement. Annuler clôt la
+  session et verrouille STOP. Confirmation obligatoire, aucun
   sélecteur d'amplitude, aucun choix manuel de scénario. STOP reste toujours
   cliquable, même pendant une requête.
 - `src/components/ThreeViewport.tsx` : applique les matrices 4×4 de
@@ -101,8 +126,8 @@ npm run test:e2e:synthetic
 ```
 
 Il ouvre l'interface, arme (12 autotests + COMBO, sans sélecteur d'amplitude),
-clique **Fracture**, **Valider**, vérifie le trajet inverse des consignes et les
-résidus non bloquants (`data-live-*`), puis exécute un second cycle sans
+clique **Générer une fracture**, **Réaligner les os**, vérifie le trajet inverse des consignes et les
+résidus non bloquants (`data-live-*`), puis vérifie les trois préréglages sans
 réarmer. La capture par défaut est `/tmp/ortho-e2e-synthetic.png`.
 
 Tests unitaires Python et API :

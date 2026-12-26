@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Activity, Camera, Crosshair, Play, RotateCcw, ShieldCheck, Square, Wrench } from 'lucide-react'
 import { P09_SERVER, type P09Status } from '../lib/p09'
-import { useP09Status } from '../hooks/useP09Status'
 import P09CampaignPanel from './P09CampaignPanel'
 
 type Action = 'vision' | 'arm' | 'probe' | 'home' | 'auto' | 'reference' | 'cal'
@@ -154,11 +153,13 @@ function LegacyP09Panel({ status, online }: { status: P09Status | null; online: 
  * serveur P09_REAL. Avec le contrôleur intégré OA6-P09, il affiche le cycle
  * opérateur Armer / Fracture / Valider / STOP.
  */
-export default function P09BenchPanel({ telemetryOnline = false, telemetrySource = 'offline' }: {
+export default function P09BenchPanel({ status, online, telemetryOnline = false, telemetrySource = 'offline' }: {
+  status: P09Status | null
+  online: boolean
   telemetryOnline?: boolean
   telemetrySource?: string
 }) {
-  const { status, online } = useP09Status()
+  if (!status) return <p className="p09-note">En attente du contrôleur…</p>
   if (status?.server === 'orthoalign_live') {
     return <P09CampaignPanel status={status} online={online} telemetryOnline={telemetryOnline} telemetrySource={telemetrySource} />
   }

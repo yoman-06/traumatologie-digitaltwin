@@ -1,3 +1,4 @@
+import type { P09Status } from '../lib/p09'
 import { Boxes, BrainCircuit, ChevronRight, Monitor, SlidersHorizontal, Workflow, Wrench, X } from 'lucide-react'
 import ParameterControls from './ParameterControls'
 import WorkflowPanel from './WorkflowPanel'
@@ -27,6 +28,7 @@ type Props = {
   onFocusScreen: () => void
   session: OrthoSessionInfo
   workflow: WorkflowDetails
+  p09: { status: P09Status | null; online: boolean }
   telemetryOnline: boolean
   telemetrySource: string
 }
@@ -37,9 +39,10 @@ const sections: { label: PanelSection; icon: typeof Boxes }[] = [
 export default function BottomControlPanel({
   isOpen, onClose, active, onSelect, mode, plan, running, onStart, onStop, onReset,
   onCameraReset, onSimulationReset, onZoomIn, onZoomOut, onFocusScreen, session, workflow,
-  telemetryOnline, telemetrySource,
+  p09, telemetryOnline, telemetrySource,
 }: Props) {
   const simulation = mode === 'simulation'
+  const bench = p09.status?.workflows
   const displayedSection = active
   return (
     <aside className={`control-drawer ${isOpen ? 'drawer-open' : ''}`} aria-label="Panneau de contrôle">
@@ -53,7 +56,13 @@ export default function BottomControlPanel({
         </button>)}
       </nav>
       {isOpen && <div className="drawer-content">
-        {displayedSection === 'Paramètres' && <>
+        {displayedSection === 'Paramètres' && bench && <>
+          <div className="panel-heading"><SlidersHorizontal size={19} /><h3>Session OA6</h3></div>
+          <p className="plan-note">Les deux vues suivent le même banc. Simulation affiche les consignes en 3D. Démo affiche les caméras TOP et SIDE.</p>
+          <button className="action-button action-primary" onClick={running ? () => onSelect('Banc P09') : onStart}
+            disabled={!p09.online || p09.status?.stop}>{running ? 'Commandes du banc' : 'Démarrer la session'}</button>
+        </>}
+        {displayedSection === 'Paramètres' && !bench && <>
           <div className="panel-heading"><SlidersHorizontal size={19} /><h3>{simulation ? 'Plan de correction' : 'Mode démo vision'}</h3><span className="demo-data-label">{simulation ? 'PLAN M4' : 'CAMÉRA'}</span></div>
           {simulation ? <>
             <ParameterControls plan={plan} />
@@ -73,7 +82,7 @@ export default function BottomControlPanel({
         </>}
         {displayedSection === 'Maquette' && <div className="panel-detail">
           <div className="panel-heading"><Boxes size={19} /><h3>{simulation ? 'Vue de la maquette' : 'Vue de la salle'}</h3><span className="demo-data-label">{simulation ? 'MAQUETTE 3D' : 'CAMÉRA 3D'}</span></div>
-          <p className="scene-control-intro">{simulation ? 'La maquette hexapode est manipulable pendant l’ouverture de ce panneau. Les pièces mobiles suivent le plan M4.' : 'La scène reste manipulable pendant l’ouverture de ce panneau.'}</p>
+          <p className="scene-control-intro">{bench ? 'Les pièces mobiles suivent les consignes du contrôleur OA6.' : simulation ? 'La maquette hexapode est manipulable pendant l’ouverture de ce panneau. Les pièces mobiles suivent le plan M4.' : 'La scène reste manipulable pendant l’ouverture de ce panneau.'}</p>
           <div className="camera-shortcuts">
             <div className="camera-shortcut"><span className="shortcut-key">Glisser</span><span>Tourner librement à 360°</span></div>
             <div className="camera-shortcut"><span className="shortcut-key">Clic droit + glisser</span><span>Déplacer la caméra</span></div>
@@ -89,10 +98,22 @@ export default function BottomControlPanel({
           </div>
           <p className="camera-view-note">{simulation ? 'Vue perspective · maquette hexapode, servos et fragments osseux.' : 'Vue perspective · vous pouvez regarder au-dessus et sous la salle.'}</p>
         </div>}
-        {displayedSection === 'Banc P09' && <P09BenchPanel telemetryOnline={telemetryOnline} telemetrySource={telemetrySource} />}
-        {displayedSection === 'Workflows' && <WorkflowPanel session={session} onStart={onStart} onStop={onStop} mode={mode} running={running} plan={plan} />}
+        {displayedSection === 'Banc P09' && <P09BenchPanel {...p09} telemetryOnline={telemetryOnline} telemetrySource={telemetrySource} />}
+        {displayedSection === 'Workflows' && <WorkflowPanel acquisitionStatus={bench ? workflow.acquisitionStatus : undefined} stopped={p09.status?.stop} session={session} onStart={onStart} onStop={onStop} mode={mode} running={running} plan={plan} />}
         {displayedSection === 'Modèle IA' && <AIModelPanel plan={plan} mode={mode} />}
-        {displayedSection === 'Résultats' && <ResultsPanel plan={plan} mode={mode} session={session} workflow={workflow} />}
+        {displayedSection === 'Résultats' && bench && <section className="panel-detail">
+          <div className="panel-heading"><Workflow size={19} /><h3>Résultats OA6</h3></div>
+          <div className="live-session-grid">
+            <div><span>Session</span><strong>{workflow.sessionStatus || '—'}</strong></div>
+            <div><span>Acquisition</span><strong>{workflow.acquisitionStatus || '—'}</strong></div>
+            <div><span>Validation finale</span><strong>{String(workflow.validation?.final_status ?? '—')}</strong></div>
+          </div>
+          <p className="p09-note">{p09.status?.note}</p>
+          {p09.status?.residual?.views.map(({ view, delta }) => <div key={view} className="p09-feature">
+            <b>{view}</b><span>Δ jeu {delta.gap_px.toFixed(1)} px · Δ latéral {delta.lateral_px.toFixed(1)} px · Δ angle {delta.angle_deg.toFixed(2)}°</span>
+          </div>)}
+        </section>}
+        {displayedSection === 'Résultats' && !bench && <ResultsPanel plan={plan} mode={mode} session={session} workflow={workflow} />}
       </div>}
     </aside>
   )

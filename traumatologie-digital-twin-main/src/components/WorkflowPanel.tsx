@@ -18,6 +18,8 @@ const workflows: WorkflowDefinition[] = [
 ]
 
 type Props = {
+  acquisitionStatus?: string
+  stopped?: boolean
   session: OrthoSessionInfo
   onStart: () => void
   onStop: () => void
@@ -33,9 +35,10 @@ const signed = (value: number | undefined | null, digits = 2) => (
   typeof value === 'number' && Number.isFinite(value) ? `${value > 0 ? '+' : ''}${value.toFixed(digits)}` : '—'
 )
 
-export default function WorkflowPanel({ session, onStart, onStop, mode, running, plan }: Props) {
+export default function WorkflowPanel({ acquisitionStatus, stopped, session, onStart, onStop, mode, running, plan }: Props) {
   const [previewWorkflow, setPreviewWorkflow] = useState<WorkflowDefinition | null>(null)
   const titleId = useId()
+  const bench = acquisitionStatus !== undefined
 
   // Fermeture de l'image du workflow avec Échap.
   useEffect(() => {
@@ -51,25 +54,25 @@ export default function WorkflowPanel({ session, onStart, onStop, mode, running,
     <div className="panel-heading"><Workflow size={19} /><h3>Fusion AI Workflows</h3></div>
     <p className="workflow-intro">Clique sur <strong>Open</strong> pour afficher le schéma du workflow.</p>
 
-    <section className="live-session-card" aria-label="Session ROS en cours">
+    <section className="live-session-card" aria-label="Session en cours">
       <div className="live-session-top">
         <span className={`live-session-dot ${session.connected ? 'is-online' : ''}`} />
-        <strong>{session.connected ? 'ROS connecté' : 'ROS déconnecté'}</strong>
+        <strong>{session.connected ? 'Connecté' : 'Déconnecté'}</strong>
         <em>{session.state}</em>
       </div>
       <div className="live-session-grid">
         <div><span>Session</span><strong>{session.sessionId || '—'}</strong></div>
-        <div><span>{mode === 'simulation' ? 'Étapes' : 'Frames'}</span><strong>{mode === 'simulation' ? (plan?.steps.length ?? '—') : session.frames}</strong></div>
+        <div><span>{bench ? 'Acquisition' : mode === 'simulation' ? 'Étapes' : 'Frames'}</span><strong>{bench ? acquisitionStatus || '—' : mode === 'simulation' ? (plan?.steps.length ?? '—') : session.frames}</strong></div>
         <div><span>Statut</span><strong>{session.status || '—'}</strong></div>
       </div>
       {mode === 'simulation' && plan && <div className="live-session-plan">
         <span>{plan?.source === 'REAL_HYBRID' ? 'PLAN RÉEL · P09' : 'PLAN M4 · SIMULATION'}</span>
         <strong>Gap {fmt(plan.initial_gap_mm)} → {fmt(plan.final_gap_mm)} mm · Chariot {signed(plan.carriage_x_mm)} mm · Plateforme {signed(plan.platform_target_offset_mm.x_mm)} mm</strong>
       </div>}
-      {session.lastEvent && <p className="live-session-event">Dernier événement : <strong>{session.lastEvent}</strong></p>}
+      {!bench && session.lastEvent && <p className="live-session-event">Dernier événement : <strong>{session.lastEvent}</strong></p>}
       <div className="live-session-actions">
-        <button className="action-button action-primary" onClick={onStart} disabled={running}><Play size={13} />{mode === 'demo' ? 'Démarrer la démo' : 'Démarrer la session'}</button>
-        <button className="action-button" onClick={onStop} disabled={!running}><Square size={12} />Arrêter</button>
+        <button className="action-button action-primary" onClick={onStart} disabled={running || stopped || (bench && !session.connected)}><Play size={13} />{!bench && mode === 'demo' ? 'Démarrer la démo' : 'Démarrer la session'}</button>
+        <button className="action-button" onClick={onStop} disabled={!running}><Square size={12} />{bench ? 'Annuler' : 'Arrêter'}</button>
       </div>
       {mode === 'simulation' && <p className="live-session-hint">La décision humaine se prend dans le popup du <strong>plan de réalignement</strong>, dans le pied de page.</p>}
     </section>

@@ -16,7 +16,7 @@ type ViewMode = 'ai' | 'live'
 const AXIS_LABELS = ['X', 'Y', 'Z', 'R', 'P', 'Yaw']
 const AXIS_UNITS = ['mm', 'mm', 'mm', '°', '°', '°']
 function shortLabel(a: P09Action) {
-  const names: Record<string,string> = { arm: 'Armer', simulate: 'Fracture', return: 'Valider', stop: 'STOP' }
+  const names: Record<string,string> = { arm: 'Armer', simulate: 'Simuler une fracture', return: 'Valider', stop: 'STOP' }
   return names[a.command] ?? a.label
 }
 
@@ -48,18 +48,19 @@ function ActionIcon({ command }: { command: string }) {
 }
 
 export default function P09CampaignPanel({ status, online, telemetryOnline = false, telemetrySource = 'offline' }: Props) {
-  const [viewMode, setViewMode] = useState<ViewMode>('ai')
+  const [viewMode, setViewMode] = useState<ViewMode>('live')
   const [confirm, setConfirm] = useState(false)
   const [sending, setSending] = useState<string | null>(null)
+  const [submittedPlan, setSubmittedPlan] = useState('')
   const [error, setError] = useState('')
 
 
   useEffect(() => {
-    if (status?.phase === 'STOP' || status?.stop) setConfirm(false)
-  }, [status?.phase, status?.stop])
+    if (status?.phase === 'STOP' || status?.stop || !status?.workflows?.active) setConfirm(false)
+  }, [status?.phase, status?.stop, status?.workflows?.active])
 
   const send = useCallback(async (command: string, requiresConfirm: boolean, payload: Record<string, unknown> = {}) => {
-    if (sending && command !== 'stop') return
+    if (sending && command !== 'stop' && command !== 'cancel') return
     setError('')
     if (requiresConfirm && !confirm) {
       setError('Cochez la confirmation du banc avant de continuer.')
@@ -73,20 +74,25 @@ export default function P09CampaignPanel({ status, online, telemetryOnline = fal
         body: JSON.stringify({
           ok: confirm,
           g: status?.generation,
+          plan_id: status?.workflows?.plan?.plan_id,
           ...payload,
         }),
       })
       const body = await response.json().catch(() => ({})) as { ok?: boolean; error?: string }
       if (!response.ok || body.ok === false) throw new Error(body.error || `HTTP ${response.status}`)
-      if (command !== 'swap') setViewMode('ai')
+      if (command === 'reject' || command === 'return') setSubmittedPlan(status?.workflows?.plan?.plan_id || '')
+      if (command !== 'swap') setViewMode(command === 'simulate' || command === 'reject' ? 'ai' : 'live')
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Action impossible')
     } finally {
       setSending(null)
     }
-  }, [confirm, sending, status?.generation])
+  }, [confirm, sending, status?.generation, status?.workflows?.plan?.plan_id])
 
-  const primary: P09Action | null = status?.primary_action ?? null
+  const wf = status?.workflows
+  const primary: P09Action | null = !wf?.active && !status?.stop
+    ? { command: 'session', label: 'Démarrer la session', requires_confirm: false }
+    : status?.primary_action ?? null
   const secondary: P09Action[] = status?.secondary_actions ?? []
   const blocked = !online || (status?.busy ?? false) || (status?.stop ?? false)
   const busy = sending !== null || (status?.busy ?? false)
@@ -108,13 +114,16 @@ export default function P09CampaignPanel({ status, online, telemetryOnline = fal
   const runtimeClass = status?.vision?.device === 'GPU' ? 'is-ok' : ''
   const features = status?.features ?? []
   const trajectory = status?.trajectory ?? null
+  const preset = status?.campaign?.preset
+  const presetsEnabled = status?.campaign?.target_pose_source === 'preset' && status.campaign.total === 3
   const residual = status?.residual ?? null
   const sourceLabel = telemetrySource === 'ros2' ? 'ROS 2' : telemetrySource === 'websocket' ? 'WebSocket'
     : telemetrySource === 'sse' ? 'SSE' : 'hors ligne'
 
   const disabledFor = (action: P09Action) => {
     if (action.command === 'stop') return !online
-    if (blocked || busy) return true
+    if (blocked || busy || !presetsEnabled || !wf) return true
+    if (action.command === 'return' && (!preset || !wf.plan || wf.decision || submittedPlan === wf.plan.plan_id)) return true
     if (action.requires_confirm && (!confirm || notReady || noCameras)) return true
     if (action.requires_confirm && status?.server === 'orthoalign_live' && !telemetryOnline) return true
     return false
@@ -139,7 +148,7 @@ export default function P09CampaignPanel({ status, online, telemetryOnline = fal
         <StatusPill ok={status?.armed ?? false} label="Armé" />
         <StatusPill ok={status?.campaign?.base_measured ?? false} label="Réf. proche" />
         <StatusPill ok={status?.campaign?.park_measured ?? false} label="Départ vérifié" />
-        <StatusPill ok={status?.campaign?.trajectory_ready ?? false} label={status?.campaign?.trajectory_ready ? (status?.phase === 'NEAR' ? 'Retour validé' : 'Retour prêt') : 'Retour IK'} />
+        <StatusPill ok={status?.campaign?.trajectory_ready ?? false} label={status?.campaign?.trajectory_ready ? (status?.phase === 'NEAR' ? 'Trajet terminé' : 'Retour prêt') : 'Retour IK'} />
         <StatusPill ok={linkDetected} label={synthetic ? 'ESP simulé' : linkDetected ? 'ESP détecté' : 'ESP non détecté'} />
         <StatusPill ok={telemetryOnline} label={`Liaison ${sourceLabel}`} />
       </div>
@@ -151,7 +160,7 @@ export default function P09CampaignPanel({ status, online, telemetryOnline = fal
         <ShieldCheck size={15} />
         <span>Serveur local absent. Lancer le contrôleur sur la Jetson puis vérifier VITE_P09_SERVER.</span>
       </div> : null}
-      {!synthetic && (noCameras || !modeOk) ? <div className="p09-warning">
+      {wf?.active && !synthetic && (noCameras || !modeOk) ? <div className="p09-warning">
         <TriangleAlert size={15} />
         <span>{noCameras ? 'Caméras TOP/SIDE indisponibles.' : 'Mode 2560×1440 MJPG 15 fps non confirmé sur les deux caméras.'}</span>
       </div> : null}
@@ -166,7 +175,10 @@ export default function P09CampaignPanel({ status, online, telemetryOnline = fal
       <p className={`p09-engine ${runtimeClass}`}>{engineText}{status?.vision?.last_inference_ms != null ? ` · ${status.vision.last_inference_ms} ms` : ''}</p>
     </div>
 
-    <div className="p09-toolbar">
+    {wf?.missing.length ? <p className="p09-warning">Webhooks non configurés · {wf.missing.join(', ')}</p> : null}
+    {wf?.error && <p className="p09-error">{wf.error}</p>}
+    {wf?.active && !wf.session_id && <p className="p09-note">En attente de l’identifiant WF1…</p>}
+    {wf?.active && <>    <div className="p09-toolbar">
       <div className="p09-view-toggle">
         <button className={viewMode === 'ai' ? 'is-active' : ''} onClick={() => setViewMode('ai')}>Analyse</button>
         <button className={viewMode === 'live' ? 'is-active' : ''} onClick={() => setViewMode('live')}>Direct</button>
@@ -183,9 +195,18 @@ export default function P09CampaignPanel({ status, online, telemetryOnline = fal
       <div><span>SIDE · Latérale</span><LiveView index={1} mode={viewMode} /></div>
     </div>
 
-    <div className="p09-checks">
+    </>}
+    {preset && wf?.plan && <section className="p09-live-section" data-preset-id={preset.id} data-plan-id={wf.plan.plan_id}>
+      <div className="p09-section-head"><RotateCcw size={14} /><strong>F{preset.id} · {preset.name}</strong></div>
+      <div className="p09-pose">X, Y, Z (mm) · roulis, tangage, lacet (°)</div>
+      <div className="p09-pose">Consigne de fracture · {preset.fracture.join(' / ')}</div>
+      <div className="p09-pose">Cible du banc · {preset.alignment.join(' / ')}</div>
+      <div className="p09-pose">Déplacement calculé · {['x','y','z','roll','pitch','yaw'].map(axis => (wf.plan!.proposed_movement as Record<string, number>)['delta_' + axis]).join(' / ')}</div>
+    </section>}
+
+    {wf?.active && <div className="p09-checks">
       <label><input type="checkbox" checked={confirm} disabled={status?.phase === 'STOP' || status?.stop} onChange={(event) => setConfirm(event.target.checked)} /> Banc dégagé, arrêt matériel vérifié, plateau soutenu au démarrage, S7 initialement à 180° et course 120–180° vérifiée. Je supervise le retrait automatique de S7 et le mouvement de T02.</label>
-    </div>
+    </div>}
 
     <div className="p09-actions">
       {primary ? <button
@@ -197,6 +218,9 @@ export default function P09CampaignPanel({ status, online, telemetryOnline = fal
         className="action-button"
         onClick={() => void send('stop', false)}
       ><Square size={13} />STOP</button>
+      {status?.phase === 'OUT' && <button className="action-button" disabled={busy || !online || !wf?.plan || submittedPlan === wf.plan.plan_id}
+        onClick={() => void send('reject', false)}>Rejeter</button>}
+      {wf?.active && <button className="action-button" onClick={() => void send('cancel', false)}>Annuler</button>}
       {secondary.map((action) => <button
         key={action.command}
         className="action-button"
@@ -212,8 +236,8 @@ export default function P09CampaignPanel({ status, online, telemetryOnline = fal
       <div className="p09-section-head"><RotateCcw size={14} /><strong>Trajet de retour</strong></div>
       {trajectory ? <p className="p09-result">
         {trajectory.valid ? 'Trajet inverse des consignes · IK validée.' : 'Trajectoire refusée : ' + (trajectory.errors ?? []).map((item) => `${item.edge} ${item.reason}`).join(', ')}
-        {trajectory.valid ? ' Pose → axe X → HOME, par poses absolues inversées (jamais −q).' : ''}
-      </p> : <p className="p09-note">Le trajet de retour sera préparé après la mesure de la fracture.</p>}
+        {trajectory.valid ? ' Pose → axe X → HOME → consigne d’alignement absolue.' : ''}
+      </p> : <p className="p09-note">Le trajet sera vérifié avant la fracture.</p>}
       {trajectory?.ik_preview ? <p className="p09-devices">Aperçu IK six axes : {trajectory.ik_preview.delta_deg.map((value) => value.toFixed(1) + '°').join(' · ')}</p> : null}
     </section>
 

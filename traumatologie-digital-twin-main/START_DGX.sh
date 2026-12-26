@@ -29,6 +29,31 @@ for arg in "$@"; do
   esac
 done
 
+exec 8>logs/run/start_dgx.lock
+if ! flock -n 8; then
+  echo "Un démarrage du Digital Twin est déjà en cours." >&2
+  exit 1
+fi
+if [[ -f logs/run/dgx_vite.pid ]] && kill -0 "$(cat logs/run/dgx_vite.pid)" 2>/dev/null; then
+  echo "Le serveur Vite tourne déjà (PID $(cat logs/run/dgx_vite.pid))." >&2
+  exit 1
+fi
+
+# Sous WSL, garder les modules natifs Windows et Linux séparés.
+# Le cache ne contient que les sources de cette copie du bureau et ses dépendances.
+if [[ "$PWD" == /mnt/[a-z]/* && "$(uname -s)" == Linux ]]; then
+  key="$(printf '%s' "$PWD" | sha256sum | cut -c1-16)"
+  cache="${XDG_CACHE_HOME:-$HOME/.cache}/orthoalign-twin/$key"
+  mkdir -p "$cache" || exit 1
+  if ! cmp -s package-lock.json "$cache/package-lock.json"; then
+    install_deps=1
+  fi
+  rsync -a --delete src public tests "$cache/" || exit 1
+  cp index.html package*.json tsconfig*.json vite.config.ts "$cache/" || exit 1
+  ln -sfn "$PWD/logs" "$cache/logs" || exit 1
+  cd "$cache" || exit 1
+fi
+
 if command -v node >/dev/null 2>&1; then
   NODE_MAJOR="$(node -p 'process.versions.node.split(".")[0]' 2>/dev/null || echo 0)"
 else
@@ -53,6 +78,7 @@ ROS_PORT="${ORTHO_JETSON_ROSBRIDGE_PORT:-9090}"
 JETSON_HOST="${ORTHO_JETSON_HOST:-}"
 JETSON_HOST_ONLY="${JETSON_HOST#*@}"
 JETSON_HOST_ONLY="${JETSON_HOST_ONLY%%/*}"
+CALLBACK_PORT="${ORTHO_CALLBACK_PORT:-8000}"
 SSH_TARGET="${ORTHO_JETSON_SSH:-$JETSON_HOST}"
 TRANSPORT="${ORTHO_TRANSPORT:-auto}"
 TWIN_PORT="${ORTHO_TWIN_PORT:-5173}"
@@ -76,16 +102,6 @@ wait_api() {
   return 1
 }
 
-exec 8>logs/run/start_dgx.lock
-if ! flock -n 8; then
-  echo "Un démarrage du Digital Twin est déjà en cours." >&2
-  exit 1
-fi
-if [[ -f logs/run/dgx_vite.pid ]] && kill -0 "$(cat logs/run/dgx_vite.pid)" 2>/dev/null; then
-  echo "Le serveur Vite tourne déjà (PID $(cat logs/run/dgx_vite.pid))." >&2
-  exit 1
-fi
-
 TUNNEL_PID=""
 VITE_PID=""
 cleanup() {
@@ -106,11 +122,12 @@ choose_ssh() {
     return 1
   fi
   echo "== Tunnel SSH vers ${SSH_TARGET} =="
-  echo "Les ports locaux ${API_PORT} (API), ${WS_PORT} (WS) et ${ROS_PORT} (rosbridge)"
+  echo "Les ports locaux ${API_PORT} (API), ${WS_PORT} (WS) , ${ROS_PORT} (rosbridge) et ${CALLBACK_PORT} (callbacks)"
   echo "sont redirigés vers la Jetson. Garder cette session ouverte."
   ssh -N -o ExitOnForwardFailure=yes -o ServerAliveInterval=15 -o ConnectTimeout=10 \
     -L "127.0.0.1:${API_PORT}:127.0.0.1:${API_PORT}" \
     -L "127.0.0.1:${WS_PORT}:127.0.0.1:${WS_PORT}" \
+    -L "127.0.0.1:${CALLBACK_PORT}:127.0.0.1:${CALLBACK_PORT}" \
     -L "127.0.0.1:${ROS_PORT}:127.0.0.1:${ROS_PORT}" \
     "$SSH_TARGET" >logs/dgx/ssh_tunnel.log 2>&1 8>&- &
   TUNNEL_PID=$!
@@ -199,9 +216,9 @@ fi
 export VITE_USE_ROSBRIDGE="${VITE_USE_ROSBRIDGE:-1}"
 export VITE_WS_PORT="${VITE_WS_PORT:-${WS_PORT}}"
 
-if [[ ! -x node_modules/.bin/vite ]]; then
+if [[ ! -x node_modules/.bin/vite || "${install_deps:-0}" == 1 ]]; then
   echo "Installation des dépendances npm (npm ci)…"
-  if ! npm ci --cache "${ORTHO_NPM_CACHE:-/tmp/orthoalign-npm-cache}" --no-audit --no-fund; then
+  if ! npm ci --prefer-offline --cache "${ORTHO_NPM_CACHE:-/tmp/orthoalign-npm-cache}" --no-audit --no-fund; then
     echo "npm ci a échoué. Vérifier le réseau, le registre et les droits du cache npm." >&2
     cleanup || true
     exit 1
@@ -210,7 +227,7 @@ fi
 
 if [[ "$DEV_MODE" == "1" ]]; then
   echo "Démarrage Vite en mode développement (HMR)."
-  npm run dev -- --host "$TWIN_HOST" --port "$TWIN_PORT" --strictPort >logs/dgx/vite.log 2>&1 8>&- &
+  node node_modules/vite/bin/vite.js --host "$TWIN_HOST" --port "$TWIN_PORT" --strictPort >logs/dgx/vite.log 2>&1 8>&- &
 else
   echo "Construction de l'application (Vite + TypeScript)…"
   if ! npm run build >logs/dgx/build.log 2>&1; then
@@ -220,7 +237,7 @@ else
     exit 1
   fi
   echo "Serveur de production Vite."
-  npm run preview -- --host "$TWIN_HOST" --port "$TWIN_PORT" --strictPort >logs/dgx/vite.log 2>&1 8>&- &
+  node node_modules/vite/bin/vite.js preview --host "$TWIN_HOST" --port "$TWIN_PORT" --strictPort >logs/dgx/vite.log 2>&1 8>&- &
 fi
 VITE_PID=$!
 echo "$VITE_PID" > logs/run/dgx_vite.pid

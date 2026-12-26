@@ -55,7 +55,20 @@ export type P09Runtime = {
   synthetic?: boolean
 }
 
+type Fields = Record<string, unknown>
 export type P09Status = {
+  workflows?: {
+    active: boolean
+    session_id: string
+    missing: string[]
+    error: string
+    session: Fields
+    acquisition: Record<string, Fields>
+    plan: (Fields & { plan_id: string }) | null
+    reply_plan: Fields
+    decision: string
+    validation: Record<string, Fields>
+  }
   note: string
   phase: string
   busy: boolean
@@ -97,6 +110,8 @@ export type P09Status = {
   vision?: P09Runtime
   cameras?: { live?: boolean; mode_ok?: boolean; cameras?: P09CameraInfo[] }
   campaign?: {
+    preset?: { id: number; name: string; fracture: number[]; alignment: number[] } | null
+    target_pose_source?: string
     total: number
     remaining_epoch: number
     cycles: number
