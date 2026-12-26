@@ -30,6 +30,10 @@ export default function HomePage() {
   const [switching, setSwitching] = useState(false)
   const [profileError, setProfileError] = useState('')
   async function switchProfile() {
+    if (!p09.online) {
+      setProfileError('Backend Jetson indisponible. Vérifie le tunnel SSH et relance run dtwin.ps1.')
+      return
+    }
     setSwitching(true)
     setProfileError('')
     try {
@@ -137,8 +141,7 @@ export default function HomePage() {
       />
       <div className="scene-vignette" aria-hidden="true" />
       <TopNavigation real={real} onProfile={() => void switchProfile()}
-        profileDisabled={!p09.online || !p09.status?.alignment_profile || switching
-          || p09.status?.phase !== 'OFF' || p09.status?.busy}
+        profileDisabled={!p09.online || switching}
         active={topSection} onSelect={navigate} running={running} mode={mode} onModeChange={changeMode} />
       <ViewportToolbar viewport={viewportRef} ready={modelReady} mode={mode} />
       {liveServer ? <LiveSyncBadge

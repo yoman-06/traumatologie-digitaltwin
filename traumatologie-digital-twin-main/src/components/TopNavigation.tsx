@@ -37,7 +37,7 @@ export default function TopNavigation({ active, onSelect, running, mode, onModeC
         </div>
         <button className="icon-button notification-button" aria-label="Notifications"><Bell size={21} /><i /></button>
         <button className="icon-button settings-button" aria-label="Paramètres"><Settings size={21} /></button>
-        <button className={'profile-button '+(real ? 'profile-real' : 'profile-preset')} aria-label={real ? 'Alignement réel Range6' : 'Alignement préréglé'} title={real ? 'Alignement réel Range6' : 'Alignement préréglé'} aria-pressed={real} disabled={profileDisabled} onClick={onProfile}><UserRound size={21} fill="currentColor" /></button>
+        <button className={'profile-button '+(real ? 'profile-real' : 'profile-preset')} aria-label={real ? 'Alignement réel Range6' : 'Alignement préréglé'} title={real ? 'Profil actif : Range6 · cliquer pour revenir aux fractures F1/F2/F3' : 'Profil actif : fractures F1/F2/F3 · cliquer pour activer Range6'} aria-pressed={real} disabled={profileDisabled} onClick={onProfile}><UserRound size={21} fill="currentColor" /></button>
       </div>
     </header>
   )
