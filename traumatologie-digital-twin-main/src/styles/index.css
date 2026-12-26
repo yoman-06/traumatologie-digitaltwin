@@ -698,3 +698,21 @@ button:focus-visible, a:focus-visible, input:focus-visible { outline: 2px solid 
 .bench-quick .bench-stop, .bench-quick span { background: #a32235; border-color: #ffadb7; }
 .p09-actions .action-button { font-size: 12px; }
 .p09-actions { position: sticky; bottom: 0; background: #142e44; padding: 6px; border-radius: 10px; z-index: 3; }
+
+.top-actions .profile-preset { background: #1265b5; border-color: #80ceff; }
+.top-actions .profile-real { background: #087956; border-color: #75ffcd; box-shadow: 0 0 12px #1dd19566; }
+.profile-button:disabled { cursor: default; }
+.range-campaign, .range-error {
+  position: absolute; z-index: 8; top: 88px; left: 2%; width: min(420px, 94vw);
+  max-height: calc(100% - 190px); overflow: auto; border: 1px solid #40738d;
+  border-radius: 14px; padding: 0 16px 14px; background: #0b2235f5; color: #eefaff;
+  font-size: 13px; line-height: 1.45; box-shadow: 0 10px 24px #0004;
+}
+.range-campaign header, .range-buttons { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.range-campaign header { position: sticky; top: 0; background: #0b2235; justify-content: space-between; padding-block: 10px; }
+.range-campaign p, .range-campaign label { display: block; margin: 8px 0; }
+.range-campaign button { padding: 7px 10px; border-radius: 8px; background: #1265a4; border: 1px solid #539fca; color: white; cursor: pointer; }
+.range-campaign button:disabled { opacity: .5; cursor: default; }
+.range-campaign .range-stop { background: #a32235; border-color: #ffadb7; font-weight: 700; }
+.range-campaign [role=alert], .range-error { color: #ffb2b2; }
+.range-error { top: auto; bottom: 14%; z-index: 10; padding: 10px; }

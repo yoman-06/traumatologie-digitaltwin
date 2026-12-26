@@ -57,6 +57,7 @@ export type P09Runtime = {
 
 type Fields = Record<string, unknown>
 export type P09Status = {
+  alignment_profile?: "preset" | "range6"
   workflows?: {
     active: boolean
     session_id: string

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import BottomControlPanel, { type PanelSection } from '../components/BottomControlPanel'
 import ThreeViewport, { type ThreeViewportHandle } from '../components/ThreeViewport'
+import RangeCampaign, { rangeRequest } from '../components/RangeCampaign'
 import TopNavigation, { type TopSection } from '../components/TopNavigation'
 import ViewportToolbar from '../components/ViewportToolbar'
 import WorkflowFooter from '../components/WorkflowFooter'
@@ -25,6 +26,21 @@ export default function HomePage() {
   const [modelReady, setModelReady] = useState(false)
   const bridge = useOrthoBridge()
   const p09 = useP09Status()
+  const real = p09.status?.alignment_profile === 'range6'
+  const [switching, setSwitching] = useState(false)
+  const [profileError, setProfileError] = useState('')
+  async function switchProfile() {
+    setSwitching(true)
+    setProfileError('')
+    try {
+      await rangeRequest('/api/profile/' + (real ? 'preset' : 'range6'))
+      setPanelOpen(false)
+    } catch (e) {
+      setProfileError(String(e))
+    } finally {
+      setSwitching(false)
+    }
+  }
   const liveServer = p09.status?.server === 'orthoalign_live'
   const planFromGateway = useSimulationPlan(p09.checked && !liveServer)
   // La télémétrie démarre après le chargement des GLB : le parsing de la salle
@@ -44,7 +60,7 @@ export default function HomePage() {
   const workflow = liveServer ? bench.workflow : bridge.workflow
   const session = liveServer ? { ...bridge.session, connected: p09.online,
     sessionId: p09.status?.workflows?.session_id || '',
-    state: bench.pending ? 'WAIT_DECISION' : p09.status?.phase || '',
+    state: !real && bench.pending ? 'WAIT_DECISION' : p09.status?.phase || '',
     status: workflow.sessionStatus } : bridge.session
   // En mode synchronisé, le moteur d'animation de simulation est désactivé :
   // seules les consignes reçues du contrôleur déplacent la maquette.
@@ -109,7 +125,7 @@ export default function HomePage() {
     <main className="app-shell">
       <ThreeViewport
         ref={viewportRef}
-        acquiring={!liveServer || running}
+        acquiring={!liveServer || running || real}
         mode={mode}
         plan={plan}
         execution={execution}
@@ -120,22 +136,27 @@ export default function HomePage() {
         onCameraStats={liveServer ? undefined : bridge.publishAcquisitionFrames}
       />
       <div className="scene-vignette" aria-hidden="true" />
-      <TopNavigation active={topSection} onSelect={navigate} running={running} mode={mode} onModeChange={changeMode} />
+      <TopNavigation real={real} onProfile={() => void switchProfile()}
+        profileDisabled={!p09.online || !p09.status?.alignment_profile || switching || running
+          || p09.status?.phase !== 'OFF' || p09.status?.busy}
+        active={topSection} onSelect={navigate} running={running} mode={mode} onModeChange={changeMode} />
       <ViewportToolbar viewport={viewportRef} ready={modelReady} mode={mode} />
       {liveServer ? <LiveSyncBadge
         connection={telemetry.connection}
         synthetic={Boolean(p09.status?.synthetic)}
         phase={p09.status?.phase ?? ''}
       /> : null}
-      {liveServer && <div className="bench-quick">
+      {profileError && <p className="range-error" role="alert">{profileError}</p>}
+      {real && <RangeCampaign />}
+      {liveServer && !real && <div className="bench-quick">
         {bench.error && <span role="alert">{bench.error}</span>}
         {!p09.status?.workflows && <span role="alert">Mettre à jour le contrôleur OA6 sur la Jetson</span>}
         {!running && <button disabled={!p09.status?.workflows || !modelReady || !p09.online} onClick={startSession}>Démarrer la session</button>}
         {running && <button onClick={() => navigate('Banc P09')}>Commandes du banc</button>}
         <button className="bench-stop" onClick={() => void bench.send('stop')}>STOP</button>
       </div>}
-      <WorkflowFooter mode={mode} session={session} workflow={workflow} onDecision={liveServer ? bench.decide : bridge.sendDecision} />
-      <BottomControlPanel
+      <WorkflowFooter mode={mode} session={session} workflow={workflow} onDecision={real ? undefined : liveServer ? bench.decide : bridge.sendDecision} />
+      {!real && <BottomControlPanel
         p09={p09}
         isOpen={panelOpen}
         onClose={() => setPanelOpen(false)}
@@ -156,7 +177,7 @@ export default function HomePage() {
         workflow={workflow}
         telemetryOnline={telemetry.connection.online}
         telemetrySource={telemetry.connection.source}
-      />
+      />}
     </main>
   )
 }

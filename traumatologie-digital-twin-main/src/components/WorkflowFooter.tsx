@@ -9,7 +9,7 @@ type Props = {
   mode: OrthoMode
   session: OrthoSessionInfo
   workflow: WorkflowDetails
-  onDecision: (decision: Decision) => void
+  onDecision?: (decision: Decision) => void
 }
 
 type PanelKey = 'session' | 'acquisition' | 'plan' | 'validation' | null
@@ -50,7 +50,7 @@ export default function WorkflowFooter({ session, workflow, onDecision }: Props)
   const canDecide = session.state === 'WAIT_DECISION'
 
   const decide = (decision: Decision) => {
-    onDecision(decision)
+    onDecision?.(decision)
     setOpen(null)
   }
 
@@ -84,7 +84,7 @@ export default function WorkflowFooter({ session, workflow, onDecision }: Props)
         subtitle="Field: plan_status"
         data={planData}
         onClose={closePanel}
-        actions={planData ? <div className="workflow-decision">
+        actions={planData && onDecision ? <div className="workflow-decision">
           <span className="workflow-decision-label">DÉCISION HUMAINE</span>
           <div className="workflow-decision-buttons">
             <button type="button" className="action-button action-primary" disabled={!canDecide} onClick={() => decide('VALIDER')}><CheckCircle2 size={14} />Valider</button>
