@@ -137,7 +137,7 @@ export default function HomePage() {
       />
       <div className="scene-vignette" aria-hidden="true" />
       <TopNavigation real={real} onProfile={() => void switchProfile()}
-        profileDisabled={!p09.online || !p09.status?.alignment_profile || switching || running
+        profileDisabled={!p09.online || !p09.status?.alignment_profile || switching
           || p09.status?.phase !== 'OFF' || p09.status?.busy}
         active={topSection} onSelect={navigate} running={running} mode={mode} onModeChange={changeMode} />
       <ViewportToolbar viewport={viewportRef} ready={modelReady} mode={mode} />
