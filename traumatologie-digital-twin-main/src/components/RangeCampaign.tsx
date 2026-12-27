@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useImperativeHandle, useState, type Ref } from 'react'
+import type { Decision } from '../hooks/useOrthoBridge'
 import { P09_SERVER } from '../lib/p09'
 
 const key = 'oa-range6-owner'
@@ -27,6 +28,7 @@ type State = {
   gen: number
   live: boolean
   ready: boolean
+  camera_paused: boolean
   acquiring: boolean
   note: string
   score: number | null
@@ -39,8 +41,8 @@ type State = {
 const choices: Record<string, string[]> = {
   OFF: ['preview', 'swap', 'arm'],
   READY: ['simulate'],
-  OUT: ['correct', 'home'],
-  RECOVER: ['correct', 'home'],
+  OUT: ['correct', 'reject', 'cancel', 'home'],
+  RECOVER: ['correct', 'reject', 'cancel', 'home'],
   RETRAIT: ['home'],
   HALT: ['home'],
   FIN: ['home', 'simulate'],
@@ -52,11 +54,17 @@ const labels: Record<string, string> = {
   swap: 'Inverser TOP/SIDE',
   arm: 'Armer',
   simulate: 'Fracture',
-  correct: 'Start · Aligner',
+  correct: 'Valider · Aligner',
+  reject: 'Rejeter et recalculer',
+  cancel: 'Annuler',
+  camera_on: 'Ouvrir les caméras',
+  camera_off: 'Fermer les caméras',
   home: 'Home',
 }
 
-export default function RangeCampaign() {
+export type RangeControls = { acquisition: () => void; decide: (decision: Decision) => void }
+
+export default function RangeCampaign({ initialized, ref }: { initialized: boolean; ref?: Ref<RangeControls> }) {
   const [state, setState] = useState<State | null>(null)
   const [approval, setApproval] = useState<number | null>(null)
   const [error, setError] = useState('')
@@ -65,6 +73,7 @@ export default function RangeCampaign() {
   const [stamp, setStamp] = useState(0)
 
   useEffect(() => {
+    if (!initialized) { setState(null); setApproval(null); setOffline(''); return }
     let live = true
     let timer = 0
     async function poll() {
@@ -86,18 +95,22 @@ export default function RangeCampaign() {
     }
     void poll()
     return () => { live = false; clearTimeout(timer) }
-  }, [])
+  }, [initialized])
 
-  async function act(action: string) {
+  async function act(action: string, confirmed = !!state && approval === state.gen) {
     setError('')
     setSending(true)
     setApproval(null)
     try {
-      if (action === 'stop') {
-        const reply = await rangeRequest('/api/action/stop', {}, 3000)
+      if (action === 'begin') {
+        await rangeRequest('/api/profile/range6', {}, 60000)
+        const current = await rangeRequest('/api/range6/event', { a: 'beat' })
+        setState(await rangeRequest('/api/range6/event', { a: 'session', g: current.gen }, 60000))
+      } else if (action === 'stop' || action === 'cancel') {
+        const reply = await rangeRequest('/api/action/' + action, {}, 5000)
         if (!reply.ok) throw new Error('STOP non confirmé')
       } else if (state) {
-        await rangeRequest('/api/range6/event', { a: action, g: state.gen, ok: approval === state.gen })
+        await rangeRequest('/api/range6/event', { a: action, g: state.gen, ok: confirmed })
       }
     } catch (e) {
       setError(String(e))
@@ -105,6 +118,21 @@ export default function RangeCampaign() {
       setSending(false)
     }
   }
+
+  useImperativeHandle(ref, () => ({
+    acquisition() {
+      void rangeRequest('/api/range6/event', { a: 'acquisition' }).catch(e => setError(String(e)))
+    },
+    decide(decision) {
+      if (!state || !['OUT', 'RECOVER'].includes(state.phase) || sending || offline) return
+      if (decision === 'VALIDER') {
+        const confirmed = window.confirm('Valider le plan et lancer le mouvement du plateau et de S7 ? Vérifiez les deux vues et le dégagement du banc.')
+        if (confirmed) void act('correct', confirmed)
+      } else {
+        void act(decision === 'REJETER' ? 'reject' : 'cancel')
+      }
+    },
+  }))
 
   const actions = state?.acquiring ? choices[state.phase] || [] : ['session']
   const confirm = state?.phase === 'OFF'
@@ -120,9 +148,13 @@ export default function RangeCampaign() {
     </header>
     {offline && <p role="alert">{offline}</p>}
     {error && <p role="alert">{error}</p>}
-    {state && <>
+    {!initialized && <button disabled={sending} onClick={() => void act('begin')}>Démarrer la session</button>}
+    {initialized && state && <>
       <p><b>{state.phase}</b> · {state.note}</p>
       {state.acquiring && <>
+        {state.phase === 'OFF' && <button disabled={sending || !!offline}
+          onClick={() => void act(state.camera_paused ? 'camera_on' : 'camera_off')}>
+          {labels[state.camera_paused ? 'camera_on' : 'camera_off']}</button>}
         <p>SEG · {state.accel.yolo} {state.rail != null && ' · S7 ' + state.rail + '°'}</p>
         {!state.live && <p role="alert">Caméras en attente · {state.cams.join(' / ')}</p>}
         <div className="p09-views">{['TOP', 'SIDE'].map((view, i) => <div key={view}>
@@ -138,9 +170,9 @@ export default function RangeCampaign() {
         </label>}
       </>}
       <div className="range-buttons">{actions.map(action => {
-        const motion = !['session', 'swap', 'preview'].includes(action)
-        const disabled = sending || !!offline || (action !== 'session' && !ready)
-          || (motion && approval !== state.gen)
+        const motion = !['session', 'swap', 'preview', 'reject', 'cancel'].includes(action)
+        const disabled = action !== 'cancel' && (sending || !!offline || (action !== 'session' && !ready)
+          || (motion && approval !== state.gen))
         return <button key={action} disabled={disabled} onClick={() => void act(action)}>{labels[action]}</button>
       })}</div>
     </>}

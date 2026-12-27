@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import BottomControlPanel, { type PanelSection } from '../components/BottomControlPanel'
 import ThreeViewport, { type ThreeViewportHandle } from '../components/ThreeViewport'
-import RangeCampaign, { rangeRequest } from '../components/RangeCampaign'
+import RangeCampaign, { type RangeControls } from '../components/RangeCampaign'
 import TopNavigation, { type TopSection } from '../components/TopNavigation'
 import ViewportToolbar from '../components/ViewportToolbar'
 import WorkflowFooter from '../components/WorkflowFooter'
@@ -26,26 +26,9 @@ export default function HomePage() {
   const [modelReady, setModelReady] = useState(false)
   const bridge = useOrthoBridge()
   const p09 = useP09Status()
-  const real = p09.status?.alignment_profile === 'range6'
-  const [switching, setSwitching] = useState(false)
-  const [profileError, setProfileError] = useState('')
-  async function switchProfile() {
-    if (!p09.online) {
-      setProfileError('Backend Jetson indisponible. Vérifie le tunnel SSH et relance run dtwin.ps1.')
-      return
-    }
-    setSwitching(true)
-    setProfileError('')
-    try {
-      await rangeRequest('/api/profile/' + (real ? 'preset' : 'range6'))
-      setPanelOpen(false)
-    } catch (e) {
-      setProfileError(String(e))
-    } finally {
-      setSwitching(false)
-    }
-  }
+  const rangeControls = useRef<RangeControls>(null)
   const liveServer = p09.status?.server === 'orthoalign_live'
+  const real = liveServer && !p09.status?.synthetic
   const planFromGateway = useSimulationPlan(p09.checked && !liveServer)
   // La télémétrie démarre après le chargement des GLB : le parsing de la salle
   // ne doit pas déclencher un faux repli de la liaison ROS 2.
@@ -64,7 +47,7 @@ export default function HomePage() {
   const workflow = liveServer ? bench.workflow : bridge.workflow
   const session = liveServer ? { ...bridge.session, connected: p09.online,
     sessionId: p09.status?.workflows?.session_id || '',
-    state: !real && bench.pending ? 'WAIT_DECISION' : p09.status?.phase || '',
+    state: bench.pending ? 'WAIT_DECISION' : p09.status?.phase || '',
     status: workflow.sessionStatus } : bridge.session
   // En mode synchronisé, le moteur d'animation de simulation est désactivé :
   // seules les consignes reçues du contrôleur déplacent la maquette.
@@ -140,17 +123,17 @@ export default function HomePage() {
         onCameraStats={liveServer ? undefined : bridge.publishAcquisitionFrames}
       />
       <div className="scene-vignette" aria-hidden="true" />
-      <TopNavigation real={real} onProfile={() => void switchProfile()}
-        profileDisabled={!p09.online || switching}
+      <TopNavigation
         active={topSection} onSelect={navigate} running={running} mode={mode} onModeChange={changeMode} />
-      <ViewportToolbar viewport={viewportRef} ready={modelReady} mode={mode} />
+      <ViewportToolbar viewport={viewportRef} ready={modelReady} mode={mode}
+        onAcquisition={real && running ? () => rangeControls.current?.acquisition() : undefined} />
       {liveServer ? <LiveSyncBadge
         connection={telemetry.connection}
         synthetic={Boolean(p09.status?.synthetic)}
         phase={p09.status?.phase ?? ''}
       /> : null}
-      {profileError && <p className="range-error" role="alert">{profileError}</p>}
-      {real && <RangeCampaign />}
+      {p09.status?.workflows?.error && <p className="range-error" role="alert">{p09.status.workflows.error}</p>}
+      {real && <RangeCampaign ref={rangeControls} initialized={p09.status?.alignment_profile === 'range6'} />}
       {liveServer && !real && <div className="bench-quick">
         {bench.error && <span role="alert">{bench.error}</span>}
         {!p09.status?.workflows && <span role="alert">Mettre à jour le contrôleur OA6 sur la Jetson</span>}
@@ -158,7 +141,7 @@ export default function HomePage() {
         {running && <button onClick={() => navigate('Banc P09')}>Commandes du banc</button>}
         <button className="bench-stop" onClick={() => void bench.send('stop')}>STOP</button>
       </div>}
-      <WorkflowFooter mode={mode} session={session} workflow={workflow} onDecision={real ? undefined : liveServer ? bench.decide : bridge.sendDecision} />
+      <WorkflowFooter mode={mode} session={session} workflow={workflow} onDecision={real ? decision => rangeControls.current?.decide(decision) : liveServer ? bench.decide : bridge.sendDecision} />
       {!real && <BottomControlPanel
         p09={p09}
         isOpen={panelOpen}

@@ -15,17 +15,15 @@ export function useBenchSession(status: P09Status | null, online: boolean, synce
   const workflow: WorkflowDetails = {
     session: wf?.session && Object.keys(wf.session).length ? wf.session : null,
     acquisition: values.length ? streams : null,
-    plan: wf?.plan ? { ...wf.plan, session_id: wf.session_id, source: 'Consignes OA6 · mm / degrés',
-      ...(wf.decision ? { decision: wf.decision } : {}),
-      ...(Object.keys(wf.reply_plan).length ? { WF2: wf.reply_plan } : {}) } : null,
+    plan: wf?.reply_plan && Object.keys(wf.reply_plan).length ? wf.reply_plan : null,
     validation: wf && Object.keys(wf.validation).length ? { ...wf.validation,
-      final_status: wf.validation.RECALCULATION_REQUEST ? 'À REVOIR' : final?.final_status } : null,
+      final_status: final?.final_status } : null,
     sessionStatus: String(wf?.session.session_status ?? ''),
     acquisitionStatus: String(wf?.session.session_status === 'COMPLETED' ? wf.session.acquisition_status ?? ''
       : values.some(v => v.stream_status === 'ERROR') ? 'ERROR'
       : values.map(v => v.acquisition_status ?? v.stream_status).filter(Boolean).join(' / ')
         || wf?.session.acquisition_status || ''),
-    planStatus: String(wf?.decision || wf?.reply_plan.plan_status || wf?.plan?.plan_status || ''),
+    planStatus: String(wf?.reply_plan.plan_status || (wf?.plan ? 'En attente de WF2' : '')),
   }
   async function send(command: string) {
     setError('')

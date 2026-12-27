@@ -61,7 +61,7 @@ export default function WorkflowFooter({ session, workflow, onDecision }: Props)
         <span className="workflow-footer-copy"><small>SESSION STATUS</small><strong>{sessionValue}</strong></span>
         <ChevronUp size={14} />
       </button>
-      {open === 'session' && <WorkflowDetailModal title="Session status" subtitle="Champs WF1 · session_status" data={sessionData} onClose={closePanel} />}
+      {open === 'session' && <WorkflowDetailModal section="session" title="Session status" subtitle="Champs WF1 · session_status" data={sessionData} onClose={closePanel} />}
     </div>
 
     <div className="workflow-footer-slot">
@@ -70,7 +70,7 @@ export default function WorkflowFooter({ session, workflow, onDecision }: Props)
         <span className="workflow-footer-copy"><small>ACQUISITION STATUS</small><strong>{acquisitionValue}</strong></span>
         <ChevronUp size={14} />
       </button>
-      {open === 'acquisition' && <WorkflowDetailModal title="Acquisition status" subtitle="Champs WF1 · acquisition_status" data={acquisitionData} onClose={closePanel} />}
+      {open === 'acquisition' && <WorkflowDetailModal section="acquisition" title="Acquisition status" subtitle="Champs WF1 · acquisition_status" data={acquisitionData} onClose={closePanel} />}
     </div>
 
     <div className="workflow-footer-slot">
@@ -80,6 +80,7 @@ export default function WorkflowFooter({ session, workflow, onDecision }: Props)
         <ChevronUp size={14} />
       </button>
       {open === 'plan' && <WorkflowDetailModal
+        section="plan"
         title="WF2 — Plan de Réalignement"
         subtitle="Field: plan_status"
         data={planData}
@@ -103,6 +104,7 @@ export default function WorkflowFooter({ session, workflow, onDecision }: Props)
         <ChevronUp size={14} />
       </button>
       {open === 'validation' && <WorkflowDetailModal
+        section="validation"
         title="WF3 — Final Validation"
         subtitle="Field: final_status"
         data={validationData}
