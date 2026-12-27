@@ -328,11 +328,6 @@ export type ThreeViewportHandle = {
   resetSimulation: () => void
 }
 type CameraStats = { frames_received: number; fps: number; last_frame_timestamp: string }
-type LiveTarget = {
-  position: THREE.Vector3
-  quaternion: THREE.Quaternion
-  scale: THREE.Vector3
-}
 type Props = {
   mode: OrthoMode
   acquiring?: boolean
@@ -378,7 +373,6 @@ const ThreeViewport = forwardRef<ThreeViewportHandle, Props>(function ThreeViewp
   telemetrySourceRef.current = telemetryRef
   const liveSyncRef = useRef(liveSync)
   liveSyncRef.current = liveSync
-  const liveTargetsRef = useRef<Record<string, LiveTarget>>({})
   const liveLastKeyRef = useRef('')
 
   const resetSimulation = useCallback(() => {
@@ -436,7 +430,6 @@ const ThreeViewport = forwardRef<ThreeViewportHandle, Props>(function ThreeViewp
     onReadyChange(false)
     simNodesRef.current = {}
     simHomeRef.current = {}
-    liveTargetsRef.current = {}
     liveLastKeyRef.current = ''
     simTokenRef.current += 1
     if (simFrameRef.current !== null) { cancelAnimationFrame(simFrameRef.current); simFrameRef.current = null }
@@ -679,15 +672,9 @@ const ThreeViewport = forwardRef<ThreeViewportHandle, Props>(function ThreeViewp
     observer.observe(host)
     resize()
     const liveMatrix = new THREE.Matrix4()
-    const livePosition = new THREE.Vector3()
-    const liveQuaternion = new THREE.Quaternion()
-    const liveScale = new THREE.Vector3()
-    let previousFrameAt = performance.now()
     const animate = () => {
       frame = requestAnimationFrame(animate)
       const frameNow = performance.now()
-      const deltaSeconds = Math.min(0.2, Math.max(0, (frameNow - previousFrameAt) / 1000))
-      previousFrameAt = frameNow
       const envelope = telemetrySourceRef.current?.current
       const liveFresh = Boolean(
         liveSyncRef.current && envelope
@@ -710,28 +697,12 @@ const ThreeViewport = forwardRef<ThreeViewportHandle, Props>(function ThreeViewp
               rows[2][0], rows[2][1], rows[2][2], rows[2][3],
               rows[3][0], rows[3][1], rows[3][2], rows[3][3],
             )
-            liveMatrix.decompose(livePosition, liveQuaternion, liveScale)
-            const target = liveTargetsRef.current[name] ?? {
-              position: new THREE.Vector3(),
-              quaternion: new THREE.Quaternion(),
-              scale: new THREE.Vector3(),
-            }
-            target.position.copy(livePosition)
-            target.quaternion.copy(liveQuaternion)
-            target.scale.copy(liveScale)
-            liveTargetsRef.current[name] = target
+            // Apply each acknowledged pose in one render frame, including S7.
+            liveMatrix.decompose(object.position, object.quaternion, object.scale)
           }
           host.dataset.liveRail = String(envelope.data.rail ?? '')
-          const t01 = liveTargetsRef.current.T01
+          const t01 = simNodesRef.current.T01
           host.dataset.liveT01X = t01 ? t01.position.x.toFixed(4) : ''
-        }
-        const alpha = 1 - Math.exp(-deltaSeconds * 14)
-        for (const [name, target] of Object.entries(liveTargetsRef.current)) {
-          const object = simNodesRef.current[name]
-          if (!object) continue
-          object.position.lerp(target.position, alpha)
-          object.quaternion.slerp(target.quaternion, alpha)
-          object.scale.lerp(target.scale, alpha)
         }
       }
       const tween = cameraTweenRef.current
@@ -1015,6 +986,7 @@ const ThreeViewport = forwardRef<ThreeViewportHandle, Props>(function ThreeViewp
             tint(`P15_bielle_${i}`, '#55768d', '#0b1c26', 0.45, 0.5, 0.15)
           }
           tint('Palonnier_translation', '#2cc7e9', '#073f4e', 0.35, 0.35, 0.35)
+          liveLastKeyRef.current = ''
           simNodesRef.current = nodes
           simHomeRef.current = home
 
