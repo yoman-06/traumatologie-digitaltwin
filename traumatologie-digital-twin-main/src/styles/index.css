@@ -716,3 +716,14 @@ button:focus-visible, a:focus-visible, input:focus-visible { outline: 2px solid 
 .range-campaign .range-stop { background: #a32235; border-color: #ffadb7; font-weight: 700; }
 .range-campaign [role=alert], .range-error { color: #ffb2b2; }
 .range-error { top: auto; bottom: 14%; z-index: 10; padding: 10px; }
+
+.workflow-fields { margin: 0; }
+.workflow-field { display: grid; grid-template-columns: minmax(110px, 1fr) minmax(0, 1.5fr); gap: 12px; padding: 9px 0; border-bottom: 1px solid #6fbbe329; }
+.workflow-field dt { color: #9dd7f7; overflow-wrap: anywhere; }
+.workflow-field dd { margin: 0; color: #fff; overflow-wrap: anywhere; white-space: pre-wrap; }
+.workflow-field dd .workflow-field { grid-template-columns: 1fr 1fr; gap: 8px; }
+.workflow-field-items { display: grid; gap: 12px; }
+.workflow-field-group + .workflow-field-group { margin-top: 18px; }
+.workflow-field-group h3 { margin: 0 0 8px; color: #55c8ff; }
+
+.workflow-field dt::after { content: " :"; }

@@ -1,8 +1,10 @@
 import { useEffect, useId, type ReactNode } from 'react'
 import { X } from 'lucide-react'
+import WorkflowFields, { type WorkflowSection } from './WorkflowFields'
 import type { JsonRecord } from '../types/workflow'
 
 type Props = {
+  section: WorkflowSection
   title: string
   subtitle?: string
   data: JsonRecord | null
@@ -12,7 +14,7 @@ type Props = {
   hideDefaultData?: boolean
 }
 
-export default function WorkflowDetailModal({ title, subtitle, data, onClose, actions, children, hideDefaultData = false }: Props) {
+export default function WorkflowDetailModal({ section, title, subtitle, data, onClose, actions, children, hideDefaultData = false }: Props) {
   const titleId = useId()
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -22,7 +24,6 @@ export default function WorkflowDetailModal({ title, subtitle, data, onClose, ac
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [onClose])
 
-  const hasData = !!data && Object.keys(data).length > 0
   const popover = (
     <section className="workflow-modal workflow-popover" role="dialog" aria-labelledby={titleId}>
         <header className="workflow-modal-header">
@@ -37,9 +38,7 @@ export default function WorkflowDetailModal({ title, subtitle, data, onClose, ac
         </header>
         {actions ? <div className="workflow-modal-actions">{actions}</div> : null}
         <div className="workflow-modal-body">
-          {!hideDefaultData && (hasData
-            ? <pre className="workflow-json">{JSON.stringify(data, null, 2)}</pre>
-            : <p className="workflow-empty">Aucune donnée reçue pour le moment.</p>)}
+          {!hideDefaultData && <WorkflowFields section={section} data={data} />}
           {children}
         </div>
     </section>
