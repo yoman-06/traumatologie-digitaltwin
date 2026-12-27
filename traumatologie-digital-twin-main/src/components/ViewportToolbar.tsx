@@ -3,8 +3,8 @@ import { useState, type RefObject } from 'react'
 import type { ThreeViewportHandle } from './ThreeViewport'
 import type { OrthoMode } from '../types/simulation'
 
-type Props = { viewport: RefObject<ThreeViewportHandle | null>; ready: boolean; mode: OrthoMode }
-export default function ViewportToolbar({ viewport, ready, mode: viewMode }: Props) {
+type Props = { viewport: RefObject<ThreeViewportHandle | null>; ready: boolean; mode: OrthoMode; onAcquisition?: () => void }
+export default function ViewportToolbar({ viewport, ready, mode: viewMode, onAcquisition }: Props) {
   const [mode, setMode] = useState<'rotate' | 'move'>('rotate')
   const setNavigationMode = (next: 'rotate' | 'move') => {
     setMode(next)
@@ -16,8 +16,8 @@ export default function ViewportToolbar({ viewport, ready, mode: viewMode }: Pro
     { label: 'Zoom avant', icon: ZoomIn, action: () => viewport.current?.zoom(0.8) },
     { label: 'Zoom arrière', icon: ZoomOut, action: () => viewport.current?.zoom(1.25) },
     { label: 'Focus sur la jambe et l\'hexapode', icon: Crosshair, action: () => viewport.current?.focusPatientLeg() },
-    { label: 'Focus écran', icon: Monitor, action: () => viewport.current?.focusScreen() },
-    { label: 'Réinitialiser la caméra', icon: Focus, action: () => viewport.current?.reset() },
+    { label: 'Focus écran', icon: Monitor, action: () => { viewport.current?.focusScreen(); onAcquisition?.() } },
+    { label: 'Réinitialiser la caméra', icon: Focus, action: () => { viewport.current?.reset(); onAcquisition?.() } },
     { label: 'Vue d\'ensemble (salle)', icon: Box, action: () => { setNavigationMode('rotate'); viewport.current?.reset() } },
   ]
   const controls = allControls

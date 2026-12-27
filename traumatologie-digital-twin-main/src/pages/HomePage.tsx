@@ -143,12 +143,17 @@ export default function HomePage() {
       <TopNavigation real={real} onProfile={() => void switchProfile()}
         profileDisabled={!p09.online || switching}
         active={topSection} onSelect={navigate} running={running} mode={mode} onModeChange={changeMode} />
-      <ViewportToolbar viewport={viewportRef} ready={modelReady} mode={mode} />
+      <ViewportToolbar viewport={viewportRef} ready={modelReady} mode={mode}
+        onAcquisition={liveServer ? () => {
+          setProfileError('')
+          void rangeRequest('/api/workflows/acquisition').catch(e => setProfileError(String(e)))
+        } : undefined} />
       {liveServer ? <LiveSyncBadge
         connection={telemetry.connection}
         synthetic={Boolean(p09.status?.synthetic)}
         phase={p09.status?.phase ?? ''}
       /> : null}
+      {p09.status?.workflows?.error && <p className="range-error" role="alert">{p09.status.workflows.error}</p>}
       {profileError && <p className="range-error" role="alert">{profileError}</p>}
       {real && <RangeCampaign />}
       {liveServer && !real && <div className="bench-quick">
