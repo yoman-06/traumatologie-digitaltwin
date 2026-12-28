@@ -338,10 +338,11 @@ type Props = {
   onCameraStats?: (stats: CameraStats) => void
   telemetryRef?: { current: LiveTelemetryEnvelope | null }
   liveSync?: boolean
+  annotatedCamera?: boolean
 }
 
 const ThreeViewport = forwardRef<ThreeViewportHandle, Props>(function ThreeViewport(
-  { mode, acquiring = true, plan, execution, onReadyChange, onCameraStart, onCameraStats, telemetryRef, liveSync = false }, ref,
+  { mode, acquiring = true, plan, execution, onReadyChange, onCameraStart, onCameraStats, telemetryRef, liveSync = false, annotatedCamera = false }, ref,
 ) {
   const modeRef = useRef(mode)
   modeRef.current = mode
@@ -373,6 +374,8 @@ const ThreeViewport = forwardRef<ThreeViewportHandle, Props>(function ThreeViewp
   telemetrySourceRef.current = telemetryRef
   const liveSyncRef = useRef(liveSync)
   liveSyncRef.current = liveSync
+  const annotatedCameraRef = useRef(annotatedCamera)
+  annotatedCameraRef.current = annotatedCamera
   const liveLastKeyRef = useRef('')
 
   const resetSimulation = useCallback(() => {
@@ -573,7 +576,7 @@ const ThreeViewport = forwardRef<ThreeViewportHandle, Props>(function ThreeViewp
       }
       image.onload = () => finish(true)
       image.onerror = () => finish(false)
-      image.src = CAMERA_SERVER + '/p09/live/' + index + '?t=' + Date.now()
+      image.src = CAMERA_SERVER + '/p09/' + (annotatedCameraRef.current ? 'ai' : 'live') + '/' + index + '?t=' + Date.now()
     }
 
     function startCamera() {

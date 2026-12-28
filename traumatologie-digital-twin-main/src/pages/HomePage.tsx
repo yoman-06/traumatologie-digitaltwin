@@ -122,6 +122,7 @@ export default function HomePage() {
         execution={execution}
         telemetryRef={telemetry.telemetryRef}
         liveSync={liveSync}
+        annotatedCamera={Boolean(real)}
         onReadyChange={reportModelReady}
         onCameraStart={liveServer ? undefined : bridge.startAcquisition}
         onCameraStats={liveServer ? undefined : bridge.publishAcquisitionFrames}

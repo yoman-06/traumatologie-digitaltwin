@@ -70,7 +70,6 @@ export default function RangeCampaign({ initialized, ref }: { initialized: boole
   const [error, setError] = useState('')
   const [offline, setOffline] = useState('')
   const [sending, setSending] = useState(false)
-  const [stamp, setStamp] = useState(0)
 
   useEffect(() => {
     if (!initialized) { setState(null); setApproval(null); setOffline(''); return }
@@ -82,7 +81,6 @@ export default function RangeCampaign({ initialized, ref }: { initialized: boole
         if (live) {
           setState(next)
           setOffline('')
-          setStamp(Date.now())
           if (!next.live) setApproval(null)
         }
       } catch (e) {
@@ -158,11 +156,6 @@ export default function RangeCampaign({ initialized, ref }: { initialized: boole
         <p>SEG · {state.accel.yolo} {state.rail != null && ' · S7 ' + state.rail + '°'}</p>
         {!state.ready && <p role="status">Le modèle de segmentation se prépare. Vous pouvez confirmer le banc. L’armement sera disponible après le chargement et l’analyse des vues.</p>}
         {!state.live && <p role="alert">Caméras en attente · {state.cams.join(' / ')}</p>}
-        <div className="p09-views">{['TOP', 'SIDE'].map((view, i) => <div key={view}>
-          <span>{view} · {state.snap ? 'Analyse' : 'Direct'}</span>
-          {state.live && <img className="p09-view-image" alt={view}
-            src={P09_SERVER + '/p09/' + (state.snap ? 'ai' : 'live') + '/' + i + '?t=' + stamp} />}
-        </div>)}</div>
         {state.score != null && <p>Écart observé {state.score} px équiv.</p>}
         {state.summary && <p>{state.summary}</p>}
         {actions.length > 0 && <label>
