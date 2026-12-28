@@ -62,7 +62,7 @@ const labels: Record<string, string> = {
   home: 'Home',
 }
 
-export type RangeControls = { acquisition: () => void; decide: (decision: Decision) => void }
+export type RangeControls = { start: () => void; acquisition: () => void; decide: (decision: Decision) => void }
 
 export default function RangeCampaign({ initialized, ref }: { initialized: boolean; ref?: Ref<RangeControls> }) {
   const [state, setState] = useState<State | null>(null)
@@ -120,6 +120,7 @@ export default function RangeCampaign({ initialized, ref }: { initialized: boole
   }
 
   useImperativeHandle(ref, () => ({
+    start() { void act(initialized ? 'session' : 'begin') },
     acquisition() {
       void rangeRequest('/api/range6/event', { a: 'acquisition' }).catch(e => setError(String(e)))
     },
@@ -143,7 +144,6 @@ export default function RangeCampaign({ initialized, ref }: { initialized: boole
   const ready = state?.live && state.ready && !offline && !sending
   return <section aria-label="Campagne Range6" className="range-campaign">
     <header>
-      <strong>Alignement réel · Range6</strong>
       <button className="range-stop" onClick={() => void act('stop')}>STOP</button>
     </header>
     {offline && <p role="alert">{offline}</p>}

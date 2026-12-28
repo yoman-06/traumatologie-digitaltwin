@@ -98,7 +98,8 @@ export default function BottomControlPanel({
           </div>
           <p className="camera-view-note">{simulation ? 'Vue perspective · maquette hexapode, servos et fragments osseux.' : 'Vue perspective · vous pouvez regarder au-dessus et sous la salle.'}</p>
         </div>}
-        {displayedSection === 'Banc P09' && <P09BenchPanel {...p09} telemetryOnline={telemetryOnline} telemetrySource={telemetrySource} />}
+        {displayedSection === 'Banc P09' && p09.status?.synthetic === false && <p>Les commandes de la session et les deux vues sont affichées à gauche.</p>}
+        {displayedSection === 'Banc P09' && p09.status?.synthetic !== false && <P09BenchPanel {...p09} telemetryOnline={telemetryOnline} telemetrySource={telemetrySource} />}
         {displayedSection === 'Workflows' && <WorkflowPanel acquisitionStatus={bench ? workflow.acquisitionStatus : undefined} stopped={bench ? p09.status?.busy : p09.status?.stop} session={session} onStart={onStart} onStop={onStop} mode={mode} running={running} plan={plan} />}
         {displayedSection === 'Modèle IA' && <AIModelPanel plan={plan} mode={mode} />}
         {displayedSection === 'Résultats' && bench && <section className="panel-detail">

@@ -90,6 +90,10 @@ export default function HomePage() {
   }
   const startSession = () => {
     if (running || !p09.checked) return
+    if (real) {
+      rangeControls.current?.start()
+      return
+    }
     if (liveServer) {
       navigate('Banc P09')
       void bench.send('session')
@@ -112,7 +116,7 @@ export default function HomePage() {
     <main className="app-shell">
       <ThreeViewport
         ref={viewportRef}
-        acquiring={!liveServer || running || real}
+        acquiring={!liveServer || running}
         mode={mode}
         plan={plan}
         execution={execution}
@@ -142,7 +146,7 @@ export default function HomePage() {
         <button className="bench-stop" onClick={() => void bench.send('stop')}>STOP</button>
       </div>}
       <WorkflowFooter mode={mode} session={session} workflow={workflow} onDecision={real ? decision => rangeControls.current?.decide(decision) : liveServer ? bench.decide : bridge.sendDecision} />
-      {!real && <BottomControlPanel
+      <BottomControlPanel
         p09={p09}
         isOpen={panelOpen}
         onClose={() => setPanelOpen(false)}
@@ -163,7 +167,7 @@ export default function HomePage() {
         workflow={workflow}
         telemetryOnline={telemetry.connection.online}
         telemetrySource={telemetry.connection.source}
-      />}
+      />
     </main>
   )
 }
