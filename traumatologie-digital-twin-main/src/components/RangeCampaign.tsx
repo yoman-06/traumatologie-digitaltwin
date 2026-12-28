@@ -83,7 +83,7 @@ export default function RangeCampaign({ initialized, ref }: { initialized: boole
           setState(next)
           setOffline('')
           setStamp(Date.now())
-          if (!next.live || !next.ready) setApproval(null)
+          if (!next.live) setApproval(null)
         }
       } catch (e) {
         if (live) {
@@ -156,6 +156,7 @@ export default function RangeCampaign({ initialized, ref }: { initialized: boole
           onClick={() => void act(state.camera_paused ? 'camera_on' : 'camera_off')}>
           {labels[state.camera_paused ? 'camera_on' : 'camera_off']}</button>}
         <p>SEG · {state.accel.yolo} {state.rail != null && ' · S7 ' + state.rail + '°'}</p>
+        {!state.ready && <p role="status">Le modèle de segmentation se prépare. Vous pouvez confirmer le banc. L’armement sera disponible après le chargement et l’analyse des vues.</p>}
         {!state.live && <p role="alert">Caméras en attente · {state.cams.join(' / ')}</p>}
         <div className="p09-views">{['TOP', 'SIDE'].map((view, i) => <div key={view}>
           <span>{view} · {state.snap ? 'Analyse' : 'Direct'}</span>
@@ -165,7 +166,7 @@ export default function RangeCampaign({ initialized, ref }: { initialized: boole
         {state.score != null && <p>Écart observé {state.score} px équiv.</p>}
         {state.summary && <p>{state.summary}</p>}
         {actions.length > 0 && <label>
-          <input type="checkbox" disabled={!ready} checked={approval === state.gen}
+          <input type="checkbox" disabled={!state.live || !!offline || sending} checked={approval === state.gen}
             onChange={e => setApproval(e.target.checked ? state.gen : null)} /> {confirm}
         </label>}
       </>}
